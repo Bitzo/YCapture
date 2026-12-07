@@ -41,7 +41,6 @@ final class ScreenshotEditor: NSWindowController {
     private let colorSwatch = ToolbarColorSwatch()
     private let decorationSwatch = ToolbarColorSwatch()
     private let markerSwatch = ToolbarColorSwatch()
-    private let placementHint = NSTextField(labelWithString: "")
     private var currentTool: DrawingTool? { canvas.selectedTool ?? canvas.tool }
 
     init(image: CGImage, screen: NSScreen, overlay: CaptureOverlay? = nil,
@@ -80,7 +79,6 @@ final class ScreenshotEditor: NSWindowController {
             self?.refreshOptions()
             self?.refreshCropCursor()
         }
-        canvas.onCalloutPlacementChange = { [weak self] in self?.refreshPlacementHint() }
         canvas.onScrollAdjustment = { [weak self] event in
             guard let self, self.overlay != nil, let slider = self.primarySlider else { return false }
             return slider.adjust(with: event)
@@ -95,7 +93,7 @@ final class ScreenshotEditor: NSWindowController {
         let region = CGRect(x: overlay.region.minX, y: bounds.height - overlay.region.maxY,
                             width: overlay.region.width, height: overlay.region.height)
         let background = EditorBackdrop(frame: bounds, image: desktop)
-        background.onMouseDown = { [weak canvas] in canvas?.finishCalloutEditing() == true }
+        background.onMouseDown = { [weak canvas] in canvas?.dismissOnBackgroundClick() == true }
         let viewport = NSView(frame: region)
         viewport.clipsToBounds = true
         viewport.addSubview(canvas)
@@ -206,8 +204,6 @@ final class ScreenshotEditor: NSWindowController {
         configureColorSwatch(markerSwatch, label: "备注点和连线颜色") { [weak self] color in
             self?.canvas.changeStyle { $0.markerColor = color }
         }
-        placementHint.font = .systemFont(ofSize: 11, weight: .medium)
-        placementHint.textColor = NSColor(white: 0.76, alpha: 1)
 
         let toolbar = FloatingToolbar(primary: card(primary), options: card(options, rowHeight: 29),
                                       parent: parent, available: available)
@@ -326,10 +322,6 @@ final class ScreenshotEditor: NSWindowController {
                          label: "备注点样式", action: #selector(changeMarker(_:)))
             markerSwatch.color = style.markerColor
             options.addArrangedSubview(markerSwatch)
-            if !isEditing {
-                refreshPlacementHint()
-                options.addArrangedSubview(placementHint)
-            }
         }
         if isEditing {
             options.addArrangedSubview(divider())
@@ -387,10 +379,6 @@ final class ScreenshotEditor: NSWindowController {
         swatch.onClick = { [weak self] target in
             self?.colorPicker.toggle(for: target, onChange: onChange)
         }
-    }
-
-    private func refreshPlacementHint() {
-        placementHint.stringValue = canvas.isPlacingCallout ? "点击文字位置" : "点击备注点"
     }
 
     @objc private func changeDecoration(_ sender: NSSegmentedControl) {
@@ -767,53 +755,101 @@ private final class ToolbarColorSwatch: NSView {
 }
 
 @MainActor
-private final class ToolbarColorPicker: NSObject, NSPopoverDelegate {
-    private var popover: NSPopover?
-    private weak var activePopoverSwatch: ToolbarColorSwatch?
+private final class ToolbarColorPicker: NSObject {
+    private var palette: NSView?
+    private var dismissalMonitor: Any?
+    private weak var activePaletteSwatch: ToolbarColorSwatch?
     private weak var activePanelSwatch: ToolbarColorSwatch?
     private var activePanelHandler: ((NSColor) -> Void)?
     private var panelOpenedByPicker = false
 
+    deinit {
+        if let dismissalMonitor { NSEvent.removeMonitor(dismissalMonitor) }
+    }
+
     func toggle(for swatch: ToolbarColorSwatch, onChange: @escaping (NSColor) -> Void) {
-        if let popover, popover.isShown, activePopoverSwatch === swatch {
-            popover.close()
+        if activePaletteSwatch === swatch {
+            closePalette()
             return
         }
         deactivate()
-
-        let created = NSPopover()
-        created.behavior = .transient
-        created.appearance = NSAppearance(named: .darkAqua)
-        created.delegate = self
-
-        let view = ColorPalettePopoverView(
+        guard let window = swatch.window, let content = window.contentView else { return }
+        let view = ColorPaletteView(
             selectedColor: swatch.color,
-            onSelect: { [weak self, weak swatch, weak created] picked in
+            onSelect: { [weak self, weak swatch] picked in
                 let resolved = Self.opaqueSRGB(picked)
                 swatch?.color = resolved
                 onChange(resolved)
-                created?.close()
-                if self?.activePanelSwatch === swatch {
-                    self?.syncPanelColor(resolved)
-                }
+                self?.closePalette()
             },
-            onOpenMoreColors: { [weak self, weak swatch, weak created] in
-                created?.close()
+            onOpenMoreColors: { [weak self, weak swatch] in
+                self?.closePalette()
                 if let self, let swatch {
                     self.openColorPanel(for: swatch, onChange: onChange)
                 }
             }
         )
-        created.contentViewController = NSHostingController(rootView: view)
-        popover = created
-        activePopoverSwatch = swatch
-        created.show(relativeTo: swatch.bounds, of: swatch, preferredEdge: .minY)
+        let host = NSHostingView(rootView: view)
+        let anchor = swatch.convert(swatch.bounds, to: content)
+        let visible = window.screen.map { screen in
+            content.convert(window.convertFromScreen(screen.visibleFrame), from: nil)
+        } ?? content.bounds
+        let frame = Self.paletteFrame(size: host.fittingSize, beside: anchor,
+                                      in: content.bounds.intersection(visible).insetBy(dx: 6, dy: 6))
+        let card = NSVisualEffectView(frame: frame)
+        card.appearance = NSAppearance(named: .darkAqua)
+        card.material = .hudWindow
+        card.blendingMode = .withinWindow
+        card.state = .active
+        card.wantsLayer = true
+        card.layer?.cornerRadius = 12
+        card.layer?.masksToBounds = true
+        card.layer?.backgroundColor = NSColor(white: 0.10, alpha: 0.96).cgColor
+        card.layer?.borderColor = NSColor.white.withAlphaComponent(0.19).cgColor
+        card.layer?.borderWidth = 1
+        host.frame = card.bounds
+        card.addSubview(host)
+        content.addSubview(card, positioned: .above, relativeTo: nil)
+        palette = card
+        activePaletteSwatch = swatch
+        dismissalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) {
+            [weak self] event in
+            guard let self, let palette = self.palette, let window = palette.window else { return event }
+            if event.type == .keyDown {
+                guard event.window === window, event.keyCode == 53 else { return event }
+                self.closePalette()
+                return nil
+            }
+            if event.window === window {
+                let location = event.locationInWindow
+                if palette.bounds.contains(palette.convert(location, from: nil)) { return event }
+                if let swatch = self.activePaletteSwatch,
+                   swatch.bounds.contains(swatch.convert(location, from: nil)) { return event }
+            }
+            self.closePalette()
+            return event
+        }
+    }
+
+    private static func paletteFrame(size: CGSize, beside anchor: CGRect, in available: CGRect) -> CGRect {
+        let gap: CGFloat = 6
+        let x = max(available.minX, min(anchor.midX - size.width / 2, available.maxX - size.width))
+        let below = anchor.minY - size.height - gap
+        let above = anchor.maxY + gap
+        let y = below >= available.minY ? below : max(available.minY, min(above, available.maxY - size.height))
+        return CGRect(origin: CGPoint(x: x, y: y), size: size)
+    }
+
+    private func closePalette() {
+        if let dismissalMonitor { NSEvent.removeMonitor(dismissalMonitor) }
+        dismissalMonitor = nil
+        palette?.removeFromSuperview()
+        palette = nil
+        activePaletteSwatch = nil
     }
 
     func deactivate() {
-        popover?.close()
-        popover = nil
-        activePopoverSwatch = nil
+        closePalette()
         activePanelSwatch = nil
         activePanelHandler = nil
         if panelOpenedByPicker {
@@ -832,11 +868,6 @@ private final class ToolbarColorPicker: NSObject, NSPopoverDelegate {
         }
     }
 
-    func popoverDidClose(_ notification: Notification) {
-        popover = nil
-        activePopoverSwatch = nil
-    }
-
     private func openColorPanel(for swatch: ToolbarColorSwatch, onChange: @escaping (NSColor) -> Void) {
         let panel = NSColorPanel.shared
         panel.setTarget(nil)
@@ -850,16 +881,12 @@ private final class ToolbarColorPicker: NSObject, NSPopoverDelegate {
         panelOpenedByPicker = true
         panel.setTarget(self)
         panel.setAction(#selector(colorPanelChanged(_:)))
+        if let window = swatch.window, let screen = window.screen {
+            let anchor = window.convertToScreen(swatch.convert(swatch.bounds, to: nil))
+            let frame = Self.paletteFrame(size: panel.frame.size, beside: anchor, in: screen.visibleFrame.insetBy(dx: 6, dy: 6))
+            panel.setFrameOrigin(frame.origin)
+        }
         panel.orderFront(nil)
-    }
-
-    private func syncPanelColor(_ color: NSColor) {
-        let panel = NSColorPanel.shared
-        panel.setTarget(nil)
-        panel.setAction(nil)
-        panel.color = color
-        panel.setTarget(self)
-        panel.setAction(#selector(colorPanelChanged(_:)))
     }
 
     @objc private func colorPanelChanged(_ sender: NSColorPanel) {
@@ -875,7 +902,7 @@ private final class ToolbarColorPicker: NSObject, NSPopoverDelegate {
     }
 }
 
-private struct ColorPalettePopoverView: View {
+private struct ColorPaletteView: View {
     private static let palette: [NSColor] = [
         NSColor(srgbRed: 1.00, green: 0.23, blue: 0.19, alpha: 1),
         NSColor(srgbRed: 1.00, green: 0.58, blue: 0.00, alpha: 1),

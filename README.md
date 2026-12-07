@@ -33,7 +33,7 @@
 - **计数点**：随落点自动递增编号，删除后自动按添加顺序补号。
 - **文本与备注**：支持纯文字、实底、边框三种样式；拖动文本框右侧控制点可调整宽度并自动换行，`Shift + Return` 手动换行，`Return` 提交。备注先点击标记点，再点击文字位置，写完也可点击空白处提交。拖动文字框和标记点可分别调整位置。标记点支持实心点、空心点、菱形和自动编号的计数器。
 - **马赛克**：支持像素块与高斯模糊两种模式，选中已有马赛克后仍可切换模式或调整强度。
-- **编辑已有标注**：任意工具下均可直接点选已有标注进行移动、缩放、修改样式，或按 `Delete`（退格）删除；双击文本或备注（或选中后按 `Return`）可重新编辑文字。
+- **编辑已有标注**：可直接点选已有标注进行移动、缩放、修改样式，或按 `Delete`（退格）删除。点空白处取消标注选中，当前绘制工具继续可用。双击文本或备注（或选中后按 `Return`）可重新编辑文字。
 - **叠加绘制与切换**：按住 `Option` 可直接在已有标注上方绘制新标注；按 `V` 或再次点击当前工具可退出绘制模式。
 - **快捷调节与撤销**：在画布或属性滑块上滚动鼠标滚轮，可快速调节当前工具的主要数值属性；支持 `⌘Z` 撤销与 `⇧⌘Z` 重做。
 
@@ -75,10 +75,11 @@
 
 ```bash
 ./Scripts/build-app.sh       # 只构建 dist/YCapture.app
-./Scripts/package-dmg.sh     # 重新编译、签名并生成 dist/YCapture-<version>-build<构建号>-<arch>.dmg
+./Scripts/package-dmg.sh     # 沿用当前构建号，重新编译、签名并更新同名 DMG
+./Scripts/package-dmg.sh --bump-build  # 本地构建号递增 1，生成新 DMG
 ```
 
-本地构建号在每次成功生成 DMG 时递增 1。保留 `dist/.ycapture-build-number` 可在清理旧安装包后接着编号。可通过 `SIGN_IDENTITY` 与 `SIGN_KEYCHAIN` 指定已导入钥匙串的签名身份，例如 `YCaptureLocal`。
+本地 DMG 文件名格式为 `YCapture-<version>-build<构建号>-<arch>.dmg`。保留 `dist/.ycapture-build-number` 可在清理旧安装包后接着编号。可通过 `SIGN_IDENTITY` 与 `SIGN_KEYCHAIN` 指定已导入钥匙串的签名身份，例如 `YCaptureLocal`。
 
 ### 开发与发布约定
 
@@ -86,3 +87,4 @@
 - 改动滚动截图时，运行 `./Scripts/test-scroll.sh` 验证纵向、横向及回滚重叠拼接。打包后检查 DMG 能否挂载、应用签名以及 `Info.plist` 中的版本与构建号。
 - 开发改动写入 [CHANGELOG.md](CHANGELOG.md) 的「未发布」段落。发布时填写版本和日期，同步更新 `Scripts/build-app.sh` 中的 `CFBundleShortVersionString` 及 `AppPreferences.swift` 中的备用版本号。
 - 提交后推送与正式版本一致的 `v<版本>` 标签。GitHub Actions 使用工作流运行编号和重试次数生成构建号，打包并创建 Release 草稿。核对安装包和更新日志后，在 GitHub 上发布草稿。
+- 如果保持正式版本、仅更新 GitHub Release 的安装包，使用 `./Scripts/package-dmg.sh --bump-build` 生成更高构建号的签名包，并在 Release 说明中记录构建号和对应源码提交。已安装同一正式版本的用户可手动下载覆盖。

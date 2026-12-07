@@ -1,6 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 
+bump_build=0
+if [[ $# -eq 1 && "${1:-}" == --bump-build ]]; then
+    bump_build=1
+elif [[ $# -ne 0 ]]; then
+    printf 'Usage: %s [--bump-build]\n' "$0" >&2
+    exit 2
+fi
+
 cd "$(dirname "$0")/.."
 dist="$PWD/dist"
 counter="$dist/.ycapture-build-number"
@@ -22,7 +30,8 @@ trap 'exit 143' TERM
 staging="$(mktemp -d "$dist/.ycapture-dmg.XXXXXX")"
 
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-    build_number="$((GITHUB_RUN_NUMBER + 2))"
+    # Run 6 preceded the manual v0.3 build 12 update. Keep subsequent CI builds above it.
+    build_number="$((GITHUB_RUN_NUMBER + 6))"
     if (( GITHUB_RUN_ATTEMPT > 1 )); then
         build_number="$build_number.$((GITHUB_RUN_ATTEMPT - 1))"
     fi
@@ -41,7 +50,7 @@ else
             if (( number > previous )); then previous="$number"; fi
         fi
     done
-    build_number="$((previous + 1))"
+    build_number="$((previous + bump_build))"
 fi
 
 payload="$staging/payload"

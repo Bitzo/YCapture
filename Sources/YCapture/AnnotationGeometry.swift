@@ -93,8 +93,12 @@ extension Annotation {
     }
 
     func textLayout(scale: CGFloat) -> LabelTextLayout {
-        LabelTextLayout(text: text, font: .systemFont(ofSize: style.size * scale, weight: .semibold),
+        LabelTextLayout(text: text, font: labelFont(scale: scale),
                         color: style.color, width: textWidth)
+    }
+
+    func labelFont(scale: CGFloat) -> NSFont {
+        .systemFont(ofSize: style.size * scale, weight: .semibold)
     }
 
     func labelBounds(scale: CGFloat) -> CGRect {

@@ -76,7 +76,6 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
     private var style: ToolStyle?
     var onHistoryChange: (() -> Void)?
     var onSelectionChange: (() -> Void)?
-    var onCalloutPlacementChange: (() -> Void)?
     var onScrollAdjustment: ((NSEvent) -> Bool)?
     private var annotations: [Annotation] = []
     private var undoStack: [[Annotation]] = []
@@ -334,7 +333,10 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if finishCalloutEditing() { return }
+        if editingText?.tool == .callout {
+            _ = dismissOnBackgroundClick()
+            return
+        }
         commitText()
         window?.makeFirstResponder(self)
         clearHover()
@@ -368,7 +370,10 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
                 return
             }
         }
-        if selectedIndex != nil { select(nil) }
+        if selectedIndex != nil {
+            select(nil)
+            if !forceDrawing { return }
+        }
         guard let tool, let style else { return }
         var annotation = Annotation(tool: tool, style: style, points: [point])
         switch tool {
@@ -376,7 +381,6 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         case .callout:
             calloutAnchor = point
             calloutPreview = nil
-            onCalloutPlacementChange?()
             needsDisplay = true
         case .number:
             annotation.text = String(annotations.filter { $0.tool == .number }.count + 1)
@@ -413,6 +417,8 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
             return
         }
         guard var annotation = draft, let start = annotation.points.first else { return }
+        if annotation.points.count == 1,
+           hypot((location.x - start.x) * displayScale, (location.y - start.y) * heightScale) < 3 { return }
         if event.modifierFlags.contains(.shift), tool == .rectangle || tool == .ellipse {
             let dx = location.x - start.x
             let dy = location.y - start.y
@@ -444,7 +450,8 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         }
         guard let annotation = draft else { return }
         draft = nil
-        if annotation.points.count > 1 || annotation.tool == .pen || annotation.tool == .highlight {
+        let explicitDot = event.modifierFlags.contains(.option) && (annotation.tool == .pen || annotation.tool == .highlight)
+        if annotation.points.count > 1 || explicitDot {
             append(annotation)
         } else {
             needsDisplay = true
@@ -557,7 +564,6 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         guard calloutAnchor != nil else { return }
         calloutAnchor = nil
         calloutPreview = nil
-        onCalloutPlacementChange?()
         needsDisplay = true
     }
 
@@ -591,7 +597,7 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
     }
 
     private func applyTextStyle(to editor: NSTextView, annotation: Annotation) {
-        let font = NSFont.systemFont(ofSize: max(1, annotation.style.size * backingScale * displayScale), weight: .semibold)
+        let font = annotation.labelFont(scale: backingScale)
         let attributes = LabelTextLayout.attributes(font: font, color: annotation.style.color)
         editor.textStorage?.setAttributes(attributes, range: NSRange(location: 0, length: (editor.string as NSString).length))
         editor.typingAttributes = attributes
@@ -623,10 +629,12 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         let box = preview.labelBounds(scale: backingScale)
         let x = (box.minX + padding.width) * displayScale
         let top = (box.maxY - padding.height - text.verticalOffset) * heightScale
-        let width = text.size.width * displayScale
-        let height = text.size.height * heightScale + 4
-        editor.textContainer?.size = CGSize(width: width, height: .greatestFiniteMagnitude)
-        editor.frame = CGRect(x: x, y: top - height, width: width, height: height)
+        // Lay out editable glyphs in the same units as the rendered annotation, then scale the view.
+        let editorSize = CGSize(width: text.size.width, height: text.size.height + 4 / heightScale)
+        let frameSize = CGSize(width: editorSize.width * displayScale, height: editorSize.height * heightScale)
+        editor.frame = CGRect(x: x, y: top - frameSize.height, width: frameSize.width, height: frameSize.height)
+        editor.setBoundsSize(editorSize)
+        editor.textContainer?.size = text.container.size
         textWidthHandle?.frame = CGRect(x: box.maxX * displayScale - 4, y: box.midY * heightScale - 7, width: 8, height: 14)
         needsDisplay = true
     }
@@ -641,13 +649,21 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         layoutTextEditor()
     }
 
-    func textDidChange(_ notification: Notification) { layoutTextEditor() }
+    func textDidChange(_ notification: Notification) {
+        if let editor = textEditor, let editingText, !editor.hasMarkedText() {
+            // AppKit may carry the previous character's fallback font into newly inserted text.
+            applyTextStyle(to: editor, annotation: editingText)
+        }
+        layoutTextEditor()
+    }
 
     func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         switch commandSelector {
         case #selector(insertNewline(_:)):
             if NSApp.currentEvent?.modifierFlags.contains(.shift) == true { return false }
+            let callout = editingText?.tool == .callout ? editingText?.id : nil
             commitText()
+            if let callout, annotations.contains(where: { $0.id == callout }) { select(callout) }
         case #selector(cancelOperation(_:)):
             closeTextEditor()
         default:
@@ -656,9 +672,11 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         return true
     }
 
-    @discardableResult func finishCalloutEditing() -> Bool {
-        guard editingText?.tool == .callout else { return false }
+    func dismissOnBackgroundClick() -> Bool {
+        guard isEditingText || selectedIndex != nil || tool != nil else { return false }
         commitText()
+        cancelCalloutPlacement()
+        if selectedIndex != nil { select(nil) }
         return true
     }
 

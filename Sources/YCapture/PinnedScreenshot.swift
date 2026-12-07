@@ -97,7 +97,7 @@ private final class PinShadowView: NSView {
                 let distance = hypot(distanceFromImage(column), distanceFromImage(row))
                 guard distance > 0, distance < CGFloat(radius) else { continue }
                 let falloff = 1 - distance / CGFloat(radius)
-                pixels[row * bitmap.bytesPerRow + column * 4 + 3] = UInt8((33 * falloff * falloff).rounded())
+                pixels[row * bitmap.bytesPerRow + column * 4 + 3] = UInt8((41 * falloff * falloff).rounded())
             }
         }
         return bitmap.makeImage()
@@ -181,6 +181,18 @@ private final class PinnedImageView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         image.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: opacity)
+        let pixel = 1 / (window?.backingScaleFactor ?? 1)
+        let inner = bounds.insetBy(dx: pixel, dy: pixel)
+        let border = NSBezierPath(rect: bounds)
+        if !inner.isEmpty { border.appendRect(inner) }
+        border.windingRule = .evenOdd
+        NSColor.white.withAlphaComponent(0.25 * opacity).setFill()
+        border.fill()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
     }
 
     override func updateTrackingAreas() {
