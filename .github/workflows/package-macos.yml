@@ -2,7 +2,6 @@ name: Package macOS app
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -18,7 +17,49 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Import signing certificate
+        id: sign
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [[ -z "$MACOS_CERT_P12" || -z "$MACOS_CERT_PASSWORD" ]]; then
+              echo "No signing certificate secrets configured; using ad-hoc signing."
+              exit 0
+          fi
+          p12="$RUNNER_TEMP/ycapture-cert.p12"
+          keychain="$RUNNER_TEMP/ycapture-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+
+          printf '%s' "$MACOS_CERT_P12" | tr -d '[:space:]' | base64 --decode > "$p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$p12" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          rm -f "$p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain"
+
+          existing=()
+          while IFS= read -r line; do
+              line="${line#"${line%%[![:space:]]*}"}"
+              line="${line%\"}"
+              line="${line#\"}"
+              [[ -n "$line" ]] && existing+=("$line")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$keychain" "${existing[@]}"
+
+          identity="$(security find-identity -p codesigning "$keychain" | awk '/^[[:space:]]*[0-9]+\)/ { print $2; exit }')"
+          if [[ -z "$identity" ]]; then
+              echo "::error::Imported certificate did not yield a valid codesigning identity."
+              exit 1
+          fi
+          printf 'identity=%s\n' "$identity" >> "$GITHUB_OUTPUT"
+          printf 'keychain=%s\n' "$keychain" >> "$GITHUB_OUTPUT"
+
       - name: Build YCapture
+        env:
+          SIGN_IDENTITY: ${{ steps.sign.outputs.identity }}
+          SIGN_KEYCHAIN: ${{ steps.sign.outputs.keychain }}
         run: |
           ./Scripts/build-app.sh
           codesign --verify --strict dist/YCapture.app
@@ -41,6 +82,14 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+      - name: Clean up signing keychain
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/ycapture-cert.p12"
+          if [[ -f "$RUNNER_TEMP/ycapture-signing.keychain-db" ]]; then
+              security delete-keychain "$RUNNER_TEMP/ycapture-signing.keychain-db" || rm -f "$RUNNER_TEMP/ycapture-signing.keychain-db"
+          fi
+
   draft-release:
     if: github.ref_type == 'tag'
     needs: package
@@ -49,6 +98,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@v8
         with:
           name: YCapture-macOS
@@ -59,13 +112,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="$GITHUB_REF_NAME"
+          notes_args=(--generate-notes)
+          if ./Scripts/release-notes.sh "$tag" > release-notes.md && [[ -s release-notes.md ]]; then
+              notes_args=(--notes-file release-notes.md)
+          fi
           if draft="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
               if [[ "$draft" != true ]]; then
                   echo "Release $tag is published; its assets were left as-is."
                   exit 0
               fi
               gh release upload "$tag" release-assets/*.dmg --repo "$GITHUB_REPOSITORY" --clobber
+              if [[ -s release-notes.md ]]; then
+                  gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file release-notes.md
+              fi
           else
               gh release create "$tag" release-assets/*.dmg --repo "$GITHUB_REPOSITORY" \
-                  --verify-tag --draft --title "YCapture ${tag#v}" --generate-notes
+                  --verify-tag --draft --title "YCapture ${tag#v}" "${notes_args[@]}"
           fi

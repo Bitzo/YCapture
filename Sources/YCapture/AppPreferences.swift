@@ -3,9 +3,10 @@ import Carbon.HIToolbox
 
 enum AppInfo {
     static let name = "YCapture"
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2"
     static let repositoryURL = URL(string: "https://github.com/Bitzo/YCapture")!
     static let releasesURL = URL(string: "https://github.com/Bitzo/YCapture/releases")!
+    static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/Bitzo/YCapture/releases/latest")!
 
     static var logo: NSImage {
         if let url = Bundle.main.url(forResource: "YCapture", withExtension: "icns"), let image = NSImage(contentsOf: url) {
@@ -238,6 +239,16 @@ enum AppPreferences {
         set { UserDefaults.standard.set(newValue.path, forKey: "settings.saveFolder") }
     }
 
+    static var autoDownloadUpdates: Bool {
+        get { UserDefaults.standard.object(forKey: "settings.autoDownloadUpdates") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "settings.autoDownloadUpdates") }
+    }
+
+    static var skippedVersion: String? {
+        get { UserDefaults.standard.string(forKey: "updates.skippedVersion") }
+        set { UserDefaults.standard.set(newValue, forKey: "updates.skippedVersion") }
+    }
+
     private static func read<Value: Decodable>(_ type: Value.Type, _ key: String) -> Value? {
         guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
@@ -247,5 +258,24 @@ enum AppPreferences {
         if let data = try? JSONEncoder().encode(value) {
             UserDefaults.standard.set(data, forKey: key)
         }
+    }
+}
+
+extension NSWindow {
+    func centerOnActiveScreen() {
+        layoutIfNeeded()
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        guard let visible = screen?.visibleFrame else {
+            center()
+            return
+        }
+        let origin = CGPoint(
+            x: (visible.midX - frame.width / 2).rounded(),
+            y: (visible.midY - frame.height / 2).rounded()
+        )
+        setFrameOrigin(origin)
     }
 }

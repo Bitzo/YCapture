@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 struct CaptureOverlay {
     let window: CaptureWindow
@@ -25,12 +26,10 @@ final class ScreenshotEditor: NSWindowController {
     private let options = NSStackView()
     private weak var primarySlider: StyleSlider?
     private var floatingToolbar: FloatingToolbar?
-    private let colorWell = NSColorWell(style: .minimal)
-    private lazy var colorSwatch = ToolbarColorSwatch(well: colorWell)
-    private let decorationWell = NSColorWell(style: .minimal)
-    private lazy var decorationSwatch = ToolbarColorSwatch(well: decorationWell)
-    private let markerWell = NSColorWell(style: .minimal)
-    private lazy var markerSwatch = ToolbarColorSwatch(well: markerWell)
+    private let colorPicker = ToolbarColorPicker()
+    private let colorSwatch = ToolbarColorSwatch()
+    private let decorationSwatch = ToolbarColorSwatch()
+    private let markerSwatch = ToolbarColorSwatch()
     private let placementHint = NSTextField(labelWithString: "")
     private var currentTool: DrawingTool? { canvas.selectedTool ?? canvas.tool }
 
@@ -93,15 +92,20 @@ final class ScreenshotEditor: NSWindowController {
         let visible = screen.visibleFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
             .insetBy(dx: 10, dy: 10)
         let toolbar = makeToolbar(in: background, available: visible)
-        if desktop != nil {
+        if let desktop {
             let updateRegion: (CGRect) -> Void = { [weak canvas, weak viewport] rect in
                 viewport?.frame = rect
                 canvas?.setFrameOrigin(CGPoint(x: -rect.minX, y: -rect.minY))
                 toolbar.place(beside: rect)
             }
-            let handles = CropFrameView(frame: bounds, region: region, canMove: { [weak canvas] in
-                canvas?.allowsCropMovement == true
-            }, onChange: updateRegion)
+            let handles = CropFrameView(
+                frame: bounds,
+                region: region,
+                imageSize: CGSize(width: desktop.width, height: desktop.height),
+                avoidedRect: { toolbar.cards.frame },
+                canMove: { [weak canvas] in canvas?.allowsCropMovement == true },
+                onChange: updateRegion
+            )
             background.addSubview(handles, positioned: .below, relativeTo: toolbar.cards)
             cropFrame = handles
             updateRegion(region)
@@ -137,7 +141,7 @@ final class ScreenshotEditor: NSWindowController {
         let primary = NSStackView()
         primary.spacing = 2
         primary.alignment = .centerY
-        let buttonCount = DrawingTool.allCases.count + 7
+        let buttonCount = DrawingTool.allCases.count + 8
         // Reserve space for group separators, inter-button gaps and the card's insets.
         let buttonWidth = min(30, floor((available.width - CGFloat(buttonCount * 2 + 35)) / CGFloat(buttonCount)))
         for (index, tool) in DrawingTool.allCases.enumerated() {
@@ -157,6 +161,7 @@ final class ScreenshotEditor: NSWindowController {
         let actions: [(ToolbarIcon, String, Selector)] = [
             (.copy, "复制", #selector(copyImage)),
             (.save, "保存 PNG", #selector(saveImage)),
+            (.airDrop, "隔空投送", #selector(airDropImage)),
             (.pin, "钉图", #selector(pin)),
             (.close, "关闭", #selector(closeEditor)),
             (.complete, "完成（复制并关闭）", #selector(copyImage))
@@ -174,9 +179,15 @@ final class ScreenshotEditor: NSWindowController {
         options.spacing = 6
         options.alignment = .centerY
         options.setContentHuggingPriority(.required, for: .horizontal)
-        configureColorWell(colorWell, swatch: colorSwatch, label: "颜色", action: #selector(changeColor))
-        configureColorWell(decorationWell, swatch: decorationSwatch, label: "背景或边框颜色", action: #selector(changeDecorationColor))
-        configureColorWell(markerWell, swatch: markerSwatch, label: "备注点和连线颜色", action: #selector(changeMarkerColor))
+        configureColorSwatch(colorSwatch, label: "颜色") { [weak self] color in
+            self?.canvas.changeStyle { $0.color = color }
+        }
+        configureColorSwatch(decorationSwatch, label: "背景或边框颜色") { [weak self] color in
+            self?.canvas.changeStyle { $0.decorationColor = color }
+        }
+        configureColorSwatch(markerSwatch, label: "备注点和连线颜色") { [weak self] color in
+            self?.canvas.changeStyle { $0.markerColor = color }
+        }
         placementHint.font = .systemFont(ofSize: 11, weight: .medium)
         placementHint.textColor = NSColor(white: 0.76, alpha: 1)
 
@@ -247,7 +258,7 @@ final class ScreenshotEditor: NSWindowController {
             button.isHighlightedTool = active
             button.setAccessibilityValue(active ? "已选中" : "")
         }
-        deactivateColorWells()
+        colorPicker.deactivate()
         primarySlider = nil
         for view in options.arrangedSubviews {
             options.removeArrangedSubview(view)
@@ -255,6 +266,7 @@ final class ScreenshotEditor: NSWindowController {
         }
         guard let tool, let style = canvas.activeStyle else {
             floatingToolbar?.showOptions(false)
+            cropFrame?.needsDisplay = true
             return
         }
         let title = NSTextField(labelWithString: tool.label)
@@ -263,8 +275,10 @@ final class ScreenshotEditor: NSWindowController {
         options.addArrangedSubview(title)
         options.addArrangedSubview(divider())
         if tool.usesColor {
-            colorWell.color = style.color
-            colorSwatch.needsDisplay = true
+            let colorLabel = tool.usesText ? "文字颜色" : "颜色"
+            colorSwatch.color = style.color
+            colorSwatch.toolTip = colorLabel
+            colorSwatch.setAccessibilityLabel(colorLabel)
             options.addArrangedSubview(colorSwatch)
         }
         if tool.usesText {
@@ -272,8 +286,7 @@ final class ScreenshotEditor: NSWindowController {
                          selection: TextDecoration.allCases.firstIndex(of: style.decoration),
                          label: "文字背景样式", action: #selector(changeDecoration(_:)))
             if style.decoration != .plain {
-                decorationWell.color = style.decorationColor
-                decorationSwatch.needsDisplay = true
+                decorationSwatch.color = style.decorationColor
                 options.addArrangedSubview(decorationSwatch)
             }
         }
@@ -295,8 +308,7 @@ final class ScreenshotEditor: NSWindowController {
             addIconGroup([.markerDot, .markerRing, .markerDiamond], labels: CalloutMarker.allCases.map(\.label),
                          selection: CalloutMarker.allCases.firstIndex(of: style.marker),
                          label: "备注点样式", action: #selector(changeMarker(_:)))
-            markerWell.color = style.markerColor
-            markerSwatch.needsDisplay = true
+            markerSwatch.color = style.markerColor
             options.addArrangedSubview(markerSwatch)
             if !isEditing {
                 refreshPlacementHint()
@@ -315,6 +327,7 @@ final class ScreenshotEditor: NSWindowController {
             options.addArrangedSubview(delete)
         }
         floatingToolbar?.showOptions(true)
+        cropFrame?.needsDisplay = true
     }
 
     private func addIconGroup(_ icons: [ToolbarIcon], labels: [String], selection: Int?, label: String, action: Selector) {
@@ -342,21 +355,14 @@ final class ScreenshotEditor: NSWindowController {
         refreshOptions()
     }
 
-    private func configureColorWell(_ well: NSColorWell, swatch: ToolbarColorSwatch, label: String, action: Selector) {
-        well.target = self
-        well.action = action
-        well.toolTip = label
-        well.setAccessibilityLabel(label)
+    private func configureColorSwatch(_ swatch: ToolbarColorSwatch, label: String, onChange: @escaping (NSColor) -> Void) {
         swatch.toolTip = label
         swatch.setAccessibilityLabel(label)
         swatch.widthAnchor.constraint(equalToConstant: 24).isActive = true
         swatch.heightAnchor.constraint(equalToConstant: 24).isActive = true
-    }
-
-    private func deactivateColorWells() {
-        colorWell.deactivate()
-        decorationWell.deactivate()
-        markerWell.deactivate()
+        swatch.onClick = { [weak self] target in
+            self?.colorPicker.toggle(for: target, onChange: onChange)
+        }
     }
 
     private func refreshPlacementHint() {
@@ -374,16 +380,6 @@ final class ScreenshotEditor: NSWindowController {
         guard CalloutMarker.allCases.indices.contains(sender.selectedSegment) else { return }
         let marker = CalloutMarker.allCases[sender.selectedSegment]
         canvas.changeStyle { $0.marker = marker }
-    }
-
-    @objc private func changeDecorationColor() {
-        decorationSwatch.needsDisplay = true
-        canvas.changeStyle { $0.decorationColor = decorationWell.color }
-    }
-
-    @objc private func changeMarkerColor() {
-        markerSwatch.needsDisplay = true
-        canvas.changeStyle { $0.markerColor = markerWell.color }
     }
 
     private func addSlider(_ label: String, value: CGFloat, range: ClosedRange<Double>,
@@ -420,16 +416,10 @@ final class ScreenshotEditor: NSWindowController {
     }
 
     @objc private func selectTool(_ sender: NSButton) {
-        deactivateColorWells()
+        colorPicker.deactivate()
         let tool = DrawingTool.allCases[sender.tag]
         canvas.choose(canvas.tool == tool && canvas.selectedTool == nil ? nil : tool)
         window?.makeFirstResponder(canvas)
-    }
-
-    @objc private func changeColor() {
-        let color = colorWell.color
-        colorSwatch.needsDisplay = true
-        canvas.changeStyle { $0.color = color }
     }
 
     @objc private func changeSize(_ sender: StyleSlider) {
@@ -472,7 +462,7 @@ final class ScreenshotEditor: NSWindowController {
 
     @objc private func saveImage() {
         guard let window, let data = png() else { showFailure("无法生成图片"); return }
-        deactivateColorWells()
+        colorPicker.deactivate()
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         let folder = AppPreferences.saveFolder
@@ -489,6 +479,36 @@ final class ScreenshotEditor: NSWindowController {
         }
         if overlay == nil { panel.beginSheetModal(for: window, completionHandler: completion) }
         else { panel.begin(completionHandler: completion) }
+    }
+
+    @objc private func airDropImage() {
+        guard let data = png() else { showFailure("无法生成图片"); return }
+        colorPicker.deactivate()
+        guard let service = NSSharingService(named: .sendViaAirDrop) else {
+            showFailure("当前无法使用隔空投送，请检查 Wi-Fi 与蓝牙设置。")
+            return
+        }
+        let tempRoot = FileManager.default.temporaryDirectory.appendingPathComponent("YCapture-AirDrop", isDirectory: true)
+        let directory = tempRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let filename = AppPreferences.nameTemplate.baseName(for: capturedAt) + ".png"
+        let fileURL = directory.appendingPathComponent(filename, isDirectory: false)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            NSApp.presentError(error)
+            return
+        }
+        guard service.canPerform(withItems: [fileURL]) else {
+            try? FileManager.default.removeItem(at: directory)
+            showFailure("当前无法使用隔空投送，请检查 Wi-Fi 与蓝牙设置。")
+            return
+        }
+        let session = AirDropShareSession(service: service, directory: directory, root: tempRoot)
+        close()
+        NSApp.activate(ignoringOtherApps: true)
+        session.start(with: fileURL)
     }
 
     @objc private func pin() {
@@ -516,7 +536,7 @@ final class ScreenshotEditor: NSWindowController {
     }
 
     override func close() {
-        deactivateColorWells()
+        colorPicker.closeAll()
         super.close()
     }
 }
@@ -608,17 +628,13 @@ private final class ToolbarButton: NSButton {
 }
 
 private final class ToolbarColorSwatch: NSView {
-    private let well: NSColorWell
+    var color: NSColor = .systemRed { didSet { needsDisplay = true } }
+    var onClick: ((ToolbarColorSwatch) -> Void)?
+    private var tracking: NSTrackingArea?
+    private var isHovered = false
 
-    init(well: NSColorWell) {
-        self.well = well
-        super.init(frame: .zero)
-        well.frame = bounds
-        well.autoresizingMask = [.width, .height]
-        // Keep the native picker and its anchor; paint one stable swatch over its control states.
-        well.alphaValue = 0.001
-        addSubview(well)
-        toolTip = "选择颜色"
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel("选择颜色")
@@ -626,23 +642,240 @@ private final class ToolbarColorSwatch: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        bounds.contains(convert(point, from: superview)) ? well : nil
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        if let tracking { removeTrackingArea(tracking) }
+        let updated = NSTrackingArea(rect: .zero, options: [.activeInActiveApp, .mouseEnteredAndExited, .inVisibleRect],
+                                     owner: self, userInfo: nil)
+        addTrackingArea(updated)
+        tracking = updated
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onClick?(self)
     }
 
     override func accessibilityPerformPress() -> Bool {
-        well.performClick(nil)
+        onClick?(self)
         return true
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        if isHovered {
+            let halo = CGRect(x: bounds.midX - 11, y: bounds.midY - 11, width: 22, height: 22)
+            NSColor.white.withAlphaComponent(0.14).setFill()
+            NSBezierPath(ovalIn: halo).fill()
+        }
         let rect = CGRect(x: bounds.midX - 8, y: bounds.midY - 8, width: 16, height: 16)
         let circle = NSBezierPath(ovalIn: rect)
-        well.color.setFill()
+        color.setFill()
         circle.fill()
         NSColor.white.withAlphaComponent(0.85).setStroke()
         circle.lineWidth = 1
         circle.stroke()
+    }
+}
+
+@MainActor
+private final class ToolbarColorPicker: NSObject, NSPopoverDelegate {
+    private var popover: NSPopover?
+    private weak var activePopoverSwatch: ToolbarColorSwatch?
+    private weak var activePanelSwatch: ToolbarColorSwatch?
+    private var activePanelHandler: ((NSColor) -> Void)?
+    private var panelOpenedByPicker = false
+
+    func toggle(for swatch: ToolbarColorSwatch, onChange: @escaping (NSColor) -> Void) {
+        if let popover, popover.isShown, activePopoverSwatch === swatch {
+            popover.close()
+            return
+        }
+        deactivate()
+
+        let created = NSPopover()
+        created.behavior = .transient
+        created.appearance = NSAppearance(named: .darkAqua)
+        created.delegate = self
+
+        let view = ColorPalettePopoverView(
+            selectedColor: swatch.color,
+            onSelect: { [weak self, weak swatch, weak created] picked in
+                let resolved = Self.opaqueSRGB(picked)
+                swatch?.color = resolved
+                onChange(resolved)
+                created?.close()
+                if self?.activePanelSwatch === swatch {
+                    self?.syncPanelColor(resolved)
+                }
+            },
+            onOpenMoreColors: { [weak self, weak swatch, weak created] in
+                created?.close()
+                if let self, let swatch {
+                    self.openColorPanel(for: swatch, onChange: onChange)
+                }
+            }
+        )
+        created.contentViewController = NSHostingController(rootView: view)
+        popover = created
+        activePopoverSwatch = swatch
+        created.show(relativeTo: swatch.bounds, of: swatch, preferredEdge: .minY)
+    }
+
+    func deactivate() {
+        popover?.close()
+        popover = nil
+        activePopoverSwatch = nil
+        activePanelSwatch = nil
+        activePanelHandler = nil
+        if panelOpenedByPicker {
+            let panel = NSColorPanel.shared
+            panel.setTarget(nil)
+            panel.setAction(nil)
+        }
+    }
+
+    func closeAll() {
+        let shouldClosePanel = panelOpenedByPicker
+        deactivate()
+        panelOpenedByPicker = false
+        if shouldClosePanel {
+            NSColorPanel.shared.orderOut(nil)
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        popover = nil
+        activePopoverSwatch = nil
+    }
+
+    private func openColorPanel(for swatch: ToolbarColorSwatch, onChange: @escaping (NSColor) -> Void) {
+        let panel = NSColorPanel.shared
+        panel.setTarget(nil)
+        panel.setAction(nil)
+        panel.showsAlpha = false
+        panel.isContinuous = true
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+        panel.color = swatch.color
+        activePanelSwatch = swatch
+        activePanelHandler = onChange
+        panelOpenedByPicker = true
+        panel.setTarget(self)
+        panel.setAction(#selector(colorPanelChanged(_:)))
+        panel.orderFront(nil)
+    }
+
+    private func syncPanelColor(_ color: NSColor) {
+        let panel = NSColorPanel.shared
+        panel.setTarget(nil)
+        panel.setAction(nil)
+        panel.color = color
+        panel.setTarget(self)
+        panel.setAction(#selector(colorPanelChanged(_:)))
+    }
+
+    @objc private func colorPanelChanged(_ sender: NSColorPanel) {
+        guard let swatch = activePanelSwatch, let handler = activePanelHandler else { return }
+        let resolved = Self.opaqueSRGB(sender.color)
+        swatch.color = resolved
+        handler(resolved)
+    }
+
+    private static func opaqueSRGB(_ color: NSColor) -> NSColor {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return color }
+        return NSColor(srgbRed: rgb.redComponent, green: rgb.greenComponent, blue: rgb.blueComponent, alpha: 1)
+    }
+}
+
+private struct ColorPalettePopoverView: View {
+    private static let palette: [NSColor] = [
+        NSColor(srgbRed: 1.00, green: 0.23, blue: 0.19, alpha: 1),
+        NSColor(srgbRed: 1.00, green: 0.58, blue: 0.00, alpha: 1),
+        NSColor(srgbRed: 1.00, green: 0.80, blue: 0.00, alpha: 1),
+        NSColor(srgbRed: 0.20, green: 0.78, blue: 0.35, alpha: 1),
+        NSColor(srgbRed: 0.00, green: 0.78, blue: 0.75, alpha: 1),
+        NSColor(srgbRed: 0.13, green: 0.54, blue: 0.93, alpha: 1),
+        NSColor(srgbRed: 0.69, green: 0.32, blue: 0.87, alpha: 1),
+        NSColor(srgbRed: 1.00, green: 0.18, blue: 0.33, alpha: 1),
+
+        NSColor(srgbRed: 1.00, green: 0.54, blue: 0.50, alpha: 1),
+        NSColor(srgbRed: 1.00, green: 0.76, blue: 0.44, alpha: 1),
+        NSColor(srgbRed: 1.00, green: 0.91, blue: 0.52, alpha: 1),
+        NSColor(srgbRed: 0.53, green: 0.90, blue: 0.62, alpha: 1),
+        NSColor(srgbRed: 0.44, green: 0.87, blue: 0.96, alpha: 1),
+        NSColor(srgbRed: 0.48, green: 0.73, blue: 0.99, alpha: 1),
+        NSColor(srgbRed: 0.81, green: 0.61, blue: 0.96, alpha: 1),
+        NSColor(srgbRed: 1.00, green: 0.55, blue: 0.72, alpha: 1),
+
+        NSColor(srgbRed: 0.73, green: 0.11, blue: 0.11, alpha: 1),
+        NSColor(srgbRed: 0.65, green: 0.35, blue: 0.08, alpha: 1),
+        NSColor(srgbRed: 0.11, green: 0.49, blue: 0.22, alpha: 1),
+        NSColor(srgbRed: 0.10, green: 0.31, blue: 0.68, alpha: 1),
+        NSColor(srgbRed: 0.08, green: 0.09, blue: 0.11, alpha: 1),
+        NSColor(srgbRed: 0.38, green: 0.40, blue: 0.44, alpha: 1),
+        NSColor(srgbRed: 0.76, green: 0.78, blue: 0.81, alpha: 1),
+        NSColor(srgbRed: 1.00, green: 1.00, blue: 1.00, alpha: 1)
+    ]
+
+    let selectedColor: NSColor
+    let onSelect: (NSColor) -> Void
+    let onOpenMoreColors: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(20), spacing: 7), count: 8), spacing: 7) {
+                ForEach(Array(Self.palette.enumerated()), id: \.offset) { _, color in
+                    let isSelected = matchesSelected(color)
+                    Button {
+                        onSelect(color)
+                    } label: {
+                        Circle()
+                            .fill(Color(nsColor: color))
+                            .frame(width: 18, height: 18)
+                            .overlay(
+                                Circle()
+                                    .stroke(Color.white.opacity(isSelected ? 0.95 : 0.28), lineWidth: isSelected ? 1.8 : 0.75)
+                            )
+                            .padding(1)
+                            .overlay(
+                                Circle()
+                                    .stroke(Color(nsColor: .yuCapAccent), lineWidth: isSelected ? 1.5 : 0)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Divider()
+
+            Button("更多颜色…", action: onOpenMoreColors)
+                .buttonStyle(.plain)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+        }
+        .padding(12)
+        .frame(width: 234)
+    }
+
+    private func matchesSelected(_ candidate: NSColor) -> Bool {
+        guard let lhs = selectedColor.usingColorSpace(.sRGB),
+              let rhs = candidate.usingColorSpace(.sRGB) else { return false }
+        let distance = hypot(
+            hypot(lhs.redComponent - rhs.redComponent, lhs.greenComponent - rhs.greenComponent),
+            lhs.blueComponent - rhs.blueComponent
+        )
+        return distance < 0.04
     }
 }
 
@@ -739,4 +972,70 @@ private final class EditorBackdrop: NSView {
 
 private final class EditorPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { windowController?.close() }
+}
+
+@MainActor
+private final class AirDropShareSession: NSObject, NSSharingServiceDelegate {
+    private static var active: Set<AirDropShareSession> = []
+    private let service: NSSharingService
+    private let directory: URL
+    private let root: URL
+    private var cleanupTask: Task<Void, Never>?
+
+    init(service: NSSharingService, directory: URL, root: URL) {
+        self.service = service
+        self.directory = directory
+        self.root = root
+        super.init()
+        service.delegate = self
+    }
+
+    func start(with fileURL: URL) {
+        Self.pruneStaleDirectories(in: root, keeping: directory)
+        Self.active.insert(self)
+        cleanupTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(900))
+            guard !Task.isCancelled else { return }
+            self?.finish()
+        }
+        service.perform(withItems: [fileURL])
+    }
+
+    func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
+        finish()
+    }
+
+    func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error) {
+        finish()
+        let nsError = error as NSError
+        guard !(nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError) else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "隔空投送失败"
+        alert.informativeText = error.localizedDescription
+        alert.runModal()
+    }
+
+    private func finish() {
+        cleanupTask?.cancel()
+        cleanupTask = nil
+        service.delegate = nil
+        try? FileManager.default.removeItem(at: directory)
+        Self.active.remove(self)
+    }
+
+    private static func pruneStaleDirectories(in root: URL, keeping current: URL) {
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        let cutoff = Date().addingTimeInterval(-3600)
+        for entry in entries where entry != current {
+            let values = try? entry.resourceValues(forKeys: [.contentModificationDateKey])
+            if let modified = values?.contentModificationDate, modified < cutoff {
+                try? FileManager.default.removeItem(at: entry)
+            }
+        }
+    }
 }

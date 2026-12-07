@@ -34,6 +34,7 @@ final class CaptureWindow: NSWindow {
 
 final class SelectionView: NSView {
     private let preview: NSImage
+    private let imageSize: CGSize
     private let completion: (CGRect?) -> Void
     private var didDrag = false
     private var start: CGPoint?
@@ -48,6 +49,7 @@ final class SelectionView: NSView {
     init(frame: CGRect, image: CGImage,
          completion: @escaping (CGRect?) -> Void) {
         preview = NSImage(cgImage: image, size: frame.size)
+        imageSize = CGSize(width: image.width, height: image.height)
         self.completion = completion
         super.init(frame: frame)
     }
@@ -70,6 +72,7 @@ final class SelectionView: NSView {
             for point in corners {
                 NSBezierPath(ovalIn: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)).fill()
             }
+            SelectionMetricsBadge.draw(for: selection, in: bounds, imageSize: imageSize, flipped: true)
         }
         let help = selection.isEmpty ? "拖动框选  ·  F 当前屏幕  ·  Esc 取消" : "松开鼠标开始标注  ·  Esc 取消"
         let text = NSAttributedString(string: help, attributes: [
@@ -144,4 +147,102 @@ final class SelectionView: NSView {
 
 func rectBetween(_ a: CGPoint, _ b: CGPoint) -> CGRect {
     CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+}
+
+enum SelectionMetricsBadge {
+    static func pixelSize(for rect: CGRect, in containerSize: CGSize, imageSize: CGSize) -> (width: Int, height: Int) {
+        guard containerSize.width > 0, containerSize.height > 0 else {
+            return (max(1, Int(rect.width.rounded())), max(1, Int(rect.height.rounded())))
+        }
+        let scaleX = imageSize.width / containerSize.width
+        let scaleY = imageSize.height / containerSize.height
+        return (max(1, Int((rect.width * scaleX).rounded())), max(1, Int((rect.height * scaleY).rounded())))
+    }
+
+    static func aspectRatioText(width: Int, height: Int) -> String {
+        let w = max(1, width)
+        let h = max(1, height)
+        let divisor = gcd(w, h)
+        let rw = w / divisor
+        let rh = h / divisor
+        if rw == 8 && rh == 5 { return "16:10" }
+        if rw == 5 && rh == 8 { return "10:16" }
+        if rw <= 21 && rh <= 21 { return "\(rw):\(rh)" }
+        if w >= h {
+            return "\(formatDecimal(Double(w) / Double(h))):1"
+        }
+        return "1:\(formatDecimal(Double(h) / Double(w)))"
+    }
+
+    static func draw(for rect: CGRect, in bounds: CGRect, imageSize: CGSize, flipped: Bool, avoiding: CGRect = .zero) {
+        guard rect.width >= 1, rect.height >= 1, bounds.width > 0, bounds.height > 0 else { return }
+        let pixels = pixelSize(for: rect, in: bounds.size, imageSize: imageSize)
+        let ratio = aspectRatioText(width: pixels.width, height: pixels.height)
+
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+        let label = NSMutableAttributedString(
+            string: "\(pixels.width) × \(pixels.height)",
+            attributes: [.font: font, .foregroundColor: NSColor.white]
+        )
+        label.append(NSAttributedString(
+            string: "  ·  ",
+            attributes: [.font: font, .foregroundColor: NSColor.white.withAlphaComponent(0.55)]
+        ))
+        label.append(NSAttributedString(
+            string: ratio,
+            attributes: [.font: font, .foregroundColor: NSColor.white]
+        ))
+
+        let textSize = label.size()
+        let pillWidth = ceil(textSize.width) + 16
+        let pillHeight = ceil(textSize.height) + 8
+        let margin: CGFloat = 6
+
+        let outsideX = max(bounds.minX + margin, min(rect.minX, bounds.maxX - pillWidth - margin))
+        let outsideY = flipped ? rect.minY - pillHeight - margin : rect.maxY + margin
+        let outsideRect = CGRect(x: outsideX, y: outsideY, width: pillWidth, height: pillHeight)
+
+        let fitsVertically = outsideRect.minY >= bounds.minY + margin && outsideRect.maxY <= bounds.maxY - margin
+        let overlapsAvoided = !avoiding.isEmpty && outsideRect.intersects(avoiding)
+
+        let pillRect: CGRect
+        if fitsVertically && !overlapsAvoided {
+            pillRect = outsideRect
+        } else {
+            let insideX = max(bounds.minX + margin, min(rect.minX + 8, bounds.maxX - pillWidth - margin))
+            let rawInsideY = flipped ? rect.minY + 8 : rect.maxY - pillHeight - 8
+            let insideY = max(bounds.minY + margin, min(rawInsideY, bounds.maxY - pillHeight - margin))
+            pillRect = CGRect(x: insideX, y: insideY, width: pillWidth, height: pillHeight)
+        }
+
+        let pill = NSBezierPath(roundedRect: pillRect, xRadius: 6, yRadius: 6)
+        NSColor(srgbRed: 0.057, green: 0.066, blue: 0.084, alpha: 0.90).setFill()
+        pill.fill()
+        NSColor.white.withAlphaComponent(0.16).setStroke()
+        pill.lineWidth = 0.65
+        pill.stroke()
+
+        let textY = pillRect.minY + (pillRect.height - textSize.height) / 2
+        label.draw(at: CGPoint(x: pillRect.minX + 8, y: textY))
+    }
+
+    private static func gcd(_ a: Int, _ b: Int) -> Int {
+        var x = abs(a)
+        var y = abs(b)
+        while y != 0 {
+            let remainder = x % y
+            x = y
+            y = remainder
+        }
+        return max(1, x)
+    }
+
+    private static func formatDecimal(_ value: Double) -> String {
+        let formatted = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value)
+        var trimmed = formatted
+        while trimmed.contains(".") && (trimmed.hasSuffix("0") || trimmed.hasSuffix(".")) {
+            trimmed.removeLast()
+        }
+        return trimmed
+    }
 }

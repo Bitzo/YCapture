@@ -8,8 +8,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     private let model: SettingsModel
     var isRecordingShortcut: Bool { model.recording }
 
-    init(updateShortcut: @escaping (CaptureShortcut) -> Bool) {
-        model = SettingsModel(updateShortcut: updateShortcut)
+    init(updateShortcut: @escaping (CaptureShortcut) -> Bool, onAutoUpdateChange: @escaping (Bool) -> Void) {
+        model = SettingsModel(updateShortcut: updateShortcut, onAutoUpdateChange: onAutoUpdateChange)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 385),
                               styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "YCapture 设置"
@@ -18,12 +18,13 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         window.contentViewController = NSHostingController(rootView: SettingsView(model: model))
         window.delegate = self
         model.window = window
-        window.center()
     }
 
     required init?(coder: NSCoder) { nil }
 
     override func showWindow(_ sender: Any?) {
+        let wasVisible = window?.isVisible == true
+        if !wasVisible { window?.centerOnActiveScreen() }
         super.showWindow(sender)
         model.refreshLoginStatus()
         window?.makeKeyAndOrderFront(nil)
@@ -40,15 +41,20 @@ private final class SettingsModel: ObservableObject {
     @Published private(set) var folder = AppPreferences.saveFolder
     @Published private(set) var template = AppPreferences.nameTemplate
     @Published private(set) var loginStatus = SMAppService.mainApp.status
+    @Published private(set) var autoDownloadUpdates = AppPreferences.autoDownloadUpdates
     @Published private(set) var recording = false
     @Published var message: String?
     @Published var page = SettingsPage.general
     @Published var showsTemplate = false
     weak var window: NSWindow?
     private let updateShortcut: (CaptureShortcut) -> Bool
+    private let onAutoUpdateChange: (Bool) -> Void
     private var monitor: Any?
 
-    init(updateShortcut: @escaping (CaptureShortcut) -> Bool) { self.updateShortcut = updateShortcut }
+    init(updateShortcut: @escaping (CaptureShortcut) -> Bool, onAutoUpdateChange: @escaping (Bool) -> Void) {
+        self.updateShortcut = updateShortcut
+        self.onAutoUpdateChange = onAutoUpdateChange
+    }
 
     func recordShortcut() {
         if recording { stopRecording(); return }
@@ -113,6 +119,12 @@ private final class SettingsModel: ObservableObject {
         }
         refreshLoginStatus()
     }
+
+    func setAutoDownloadUpdates(_ enable: Bool) {
+        AppPreferences.autoDownloadUpdates = enable
+        autoDownloadUpdates = enable
+        onAutoUpdateChange(enable)
+    }
 }
 
 private enum SettingsPage { case general, tools, about }
@@ -168,6 +180,17 @@ private struct SettingsView: View {
                 if model.loginStatus == .requiresApproval {
                     Button("前往系统设置") { SMAppService.openSystemSettingsLoginItems() }
                 }
+            }
+            HStack {
+                Toggle("自动下载更新", isOn: Binding(
+                    get: { model.autoDownloadUpdates },
+                    set: { model.setAutoDownloadUpdates($0) }
+                ))
+                .toggleStyle(.checkbox)
+                Spacer()
+                Text("每小时检查一次")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             HStack {
                 Text("截图快捷键")

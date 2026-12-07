@@ -17,13 +17,19 @@ final class CropFrameView: NSView {
 
     private let hitWidth: CGFloat = 6
     private let minimum: CGFloat = 8
+    private let imageSize: CGSize
+    private let avoidedRect: () -> CGRect
     private let canMove: () -> Bool
     private let onChange: (CGRect) -> Void
     private var drag: Drag?
     private(set) var region: CGRect
 
-    init(frame: CGRect, region: CGRect, canMove: @escaping () -> Bool, onChange: @escaping (CGRect) -> Void) {
+    init(frame: CGRect, region: CGRect, imageSize: CGSize,
+         avoidedRect: @escaping () -> CGRect = { .zero },
+         canMove: @escaping () -> Bool, onChange: @escaping (CGRect) -> Void) {
         self.region = region
+        self.imageSize = imageSize
+        self.avoidedRect = avoidedRect
         self.canMove = canMove
         self.onChange = onChange
         super.init(frame: frame)
@@ -81,6 +87,7 @@ final class CropFrameView: NSView {
             handle.lineWidth = 1.5
             handle.stroke()
         }
+        SelectionMetricsBadge.draw(for: region, in: bounds, imageSize: imageSize, flipped: false, avoiding: avoidedRect())
     }
 
     override func resetCursorRects() {

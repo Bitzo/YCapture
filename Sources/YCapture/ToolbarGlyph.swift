@@ -2,7 +2,7 @@ import AppKit
 
 enum ToolbarIcon: String, CaseIterable {
     case rectangle, ellipse, line, arrow, pen, highlight, text, number, callout, mosaic, focus
-    case undo, redo, copy, save, pin, close, complete, edit, delete
+    case undo, redo, copy, save, airDrop, pin, close, complete, edit, delete
     case plainText, solidText, borderText, markerDot, markerRing, markerDiamond, blur
 
     private static let images = Dictionary(uniqueKeysWithValues: allCases.map { ($0, $0.makeImage()) })
@@ -123,6 +123,15 @@ enum ToolbarIcon: String, CaseIterable {
                 trace(p(3.4, 7.4), p(3.4, 3.5), p(14.6, 3.5), p(14.6, 7.4))
                 trace(p(9, 15.2), p(9, 6.5))
                 trace(p(6.1, 9.4), p(9, 6.5), p(11.9, 9.4))
+            case .airDrop:
+                dot(9, 9.2, 1.25)
+                for radius in [3.7, 6.4] as [CGFloat] {
+                    let arc = NSBezierPath()
+                    arc.lineWidth = 1.45
+                    arc.lineCapStyle = .round
+                    arc.appendArc(withCenter: p(9, 9.2), radius: radius, startAngle: -50, endAngle: 230, clockwise: false)
+                    arc.stroke()
+                }
             case .pin:
                 trace(p(6, 14.8), p(12, 14.8), p(11.2, 11.3), p(13.2, 7.9),
                       p(4.8, 7.9), p(6.8, 11.3), p(6, 14.8), closes: true)

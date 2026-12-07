@@ -12,6 +12,8 @@ import ScreenCaptureKit
     private var captureMenuItem: NSMenuItem?
     private var settingsWindow: SettingsWindow?
     private var handler: EventHandlerRef?
+    private lazy var updater = UpdateManager { [weak self] in self?.canPresentUpdatePrompt ?? false }
+    private var canPresentUpdatePrompt: Bool { !starting && selection == nil && editors.isEmpty }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -28,11 +30,14 @@ import ScreenCaptureKit
         support.target = self
         let version = menu.addItem(withTitle: "版本 \(AppInfo.version)", action: #selector(openReleases), keyEquivalent: "")
         version.target = self
+        let checkUpdates = menu.addItem(withTitle: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
+        checkUpdates.target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         installEditMenu()
         installHotkeys()
+        updater.startAutomaticChecks()
     }
 
     private func installEditMenu() {
@@ -106,7 +111,10 @@ import ScreenCaptureKit
     }
 
     @objc private func showSettings() {
-        let controller = settingsWindow ?? SettingsWindow { [weak self] in self?.updateShortcut($0) ?? false }
+        let controller = settingsWindow ?? SettingsWindow(
+            updateShortcut: { [weak self] in self?.updateShortcut($0) ?? false },
+            onAutoUpdateChange: { [weak self] in self?.updater.setAutomaticChecksEnabled($0) }
+        )
         settingsWindow = controller
         NSApp.activate(ignoringOtherApps: true)
         controller.showWindow(nil)
@@ -118,6 +126,10 @@ import ScreenCaptureKit
 
     @objc private func openReleases() {
         NSWorkspace.shared.open(AppInfo.releasesURL)
+    }
+
+    @objc private func checkForUpdates() {
+        updater.checkForUpdates(manual: true)
     }
 
     @objc private func regionCapture() {
@@ -175,6 +187,7 @@ import ScreenCaptureKit
             guard let rect else {
                 window.orderOut(nil)
                 desktopApp?.activate()
+                self.updater.presentPendingPromptIfReady()
                 return
             }
             let overlay = CaptureOverlay(window: window, region: rect)
@@ -246,6 +259,7 @@ import ScreenCaptureKit
         editors.removeAll { $0.window === closed }
         pins.removeAll { $0 === closed }
         onClose?()
+        updater.presentPendingPromptIfReady()
     }
 
     private func showError(_ title: String, _ message: String) {
