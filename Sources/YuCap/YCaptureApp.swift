@@ -1,0 +1,258 @@
+import AppKit
+import Carbon.HIToolbox
+import ScreenCaptureKit
+
+@MainActor final class YCaptureApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private var item: NSStatusItem!
+    private var selection: CaptureWindow?
+    private var starting = false
+    private var editors: [ScreenshotEditor] = []
+    private var pins: [PinnedScreenshot] = []
+    private var hotkey: EventHotKeyRef?
+    private var captureMenuItem: NSMenuItem?
+    private var settingsWindow: SettingsWindow?
+    private var handler: EventHandlerRef?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = AppInfo.menuIcon
+        item.button?.toolTip = AppInfo.name
+        let menu = NSMenu()
+        let capture = menu.addItem(withTitle: "截图", action: #selector(regionCapture), keyEquivalent: "")
+        capture.target = self
+        captureMenuItem = capture
+        let settings = menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(.separator())
+        let version = menu.addItem(withTitle: "版本 \(AppInfo.version)", action: nil, keyEquivalent: "")
+        version.isEnabled = false
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "退出 \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        item.menu = menu
+        installEditMenu()
+        installHotkeys()
+    }
+
+    private func installEditMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "退出 \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        mainMenu.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "编辑")
+        for (title, action, key) in [("剪切", "cut:", "x"), ("复制", "copy:", "c"),
+                                     ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] {
+            editMenu.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
+        }
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+        NSApp.mainMenu = mainMenu
+    }
+
+    private func installHotkeys() {
+        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+            guard let event, let context else { return OSStatus(eventNotHandledErr) }
+            var id = EventHotKeyID()
+            let result = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                           nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+            guard result == noErr, id.id == 1 else { return OSStatus(eventNotHandledErr) }
+            let delegate = Unmanaged<YCaptureApp>.fromOpaque(context).takeUnretainedValue()
+            Task { @MainActor in
+                if delegate.settingsWindow?.isRecordingShortcut != true { delegate.beginCapture() }
+            }
+            return noErr
+        }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        guard status == noErr else { item.button?.toolTip = "\(AppInfo.name) · 全局快捷键无法注册"; return }
+        _ = registerShortcut(AppPreferences.shortcut)
+    }
+
+    private func registerShortcut(_ value: CaptureShortcut) -> Bool {
+        guard handler != nil else { return false }
+        var reference: EventHotKeyRef?
+        let id = EventHotKeyID(signature: 0x59554350, id: 1)
+        let status = RegisterEventHotKey(value.keyCode, value.modifiers, id, GetApplicationEventTarget(), 0, &reference)
+        guard status == noErr, let reference else {
+            captureMenuItem?.keyEquivalent = ""
+            return false
+        }
+        hotkey = reference
+        captureMenuItem?.keyEquivalent = value.key
+        captureMenuItem?.keyEquivalentModifierMask = value.menuModifiers
+        return true
+    }
+
+    private func updateShortcut(_ value: CaptureShortcut) -> Bool {
+        let previous = AppPreferences.shortcut
+        if value == previous && hotkey != nil { return true }
+        if let hotkey { UnregisterEventHotKey(hotkey) }
+        hotkey = nil
+        guard registerShortcut(value) else {
+            _ = registerShortcut(previous)
+            return false
+        }
+        AppPreferences.shortcut = value
+        return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let hotkey { UnregisterEventHotKey(hotkey) }
+        if let handler { RemoveEventHandler(handler) }
+    }
+
+    @objc private func showSettings() {
+        let controller = settingsWindow ?? SettingsWindow { [weak self] in self?.updateShortcut($0) ?? false }
+        settingsWindow = controller
+        NSApp.activate(ignoringOtherApps: true)
+        controller.showWindow(nil)
+    }
+
+    @objc private func regionCapture() {
+        settingsWindow?.stopKeyboardCapture()
+        beginCapture()
+    }
+
+    private func beginCapture() {
+        guard !starting, selection == nil,
+              !editors.contains(where: { $0.window is CaptureWindow }) else {
+            NSSound.beep()
+            return
+        }
+        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
+            showError("需要屏幕录制权限", "请在系统设置的「隐私与安全性」中允许 YCapture 录制屏幕，再重新打开应用。")
+            return
+        }
+
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
+        starting = true
+        let visiblePins = pins.filter(\.isVisible)
+        let visiblePinIDs = Set(visiblePins.compactMap { CGWindowID(exactly: $0.windowNumber) })
+        for pin in visiblePins { pin.setCaptureInProgress(true) }
+        Task {
+            defer {
+                starting = false
+                for pin in visiblePins { pin.setCaptureInProgress(false) }
+            }
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                guard let source = CaptureSource(screen: screen, content: content, visiblePinIDs: visiblePinIDs) else {
+                    showError("找不到显示器", "确认显示器连接后，请重试。")
+                    return
+                }
+                let image = try await source.image()
+                showSelection(image: image, source: source)
+            } catch {
+                showError("截图失败", error.localizedDescription)
+            }
+        }
+    }
+
+    private func showSelection(image: CGImage, source: CaptureSource) {
+        let screen = source.screen
+        let window = CaptureWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.setFrame(screen.frame, display: false)
+        window.level = .screenSaver
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        window.isReleasedWhenClosed = false
+        let desktopApp = NSWorkspace.shared.frontmostApplication
+        let view = SelectionView(frame: CGRect(origin: .zero, size: screen.frame.size), image: image) { [weak self, weak window] rect in
+            guard let self, let window else { return }
+            self.selection = nil
+            guard let rect else {
+                window.orderOut(nil)
+                desktopApp?.activate()
+                return
+            }
+            let overlay = CaptureOverlay(window: window, region: rect)
+            self.openEditor(image: image, screen: screen, overlay: overlay)
+        }
+        selection = window
+        window.contentView = view
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(view)
+    }
+
+    private func openEditor(image: CGImage, screen: NSScreen, overlay: CaptureOverlay? = nil,
+                            editingPin: PinnedScreenshot? = nil) {
+        let editor = ScreenshotEditor(image: image, screen: screen, overlay: overlay,
+                                      pinnedDocument: editingPin?.document) { [weak self, weak editingPin] snapshot in
+            if let editingPin { editingPin.replace(with: snapshot) }
+            else { self?.pin(snapshot, on: screen) }
+        }
+        if let editingPin {
+            editor.onClose = { [weak editingPin] in editingPin?.orderFrontRegardless() }
+        }
+        editor.window?.delegate = self
+        editors.append(editor)
+        NSApp.activate(ignoringOtherApps: true)
+        editor.showWindow(nil)
+    }
+
+    private func pin(_ snapshot: PinSnapshot, on screen: NSScreen) {
+        let available = screen.visibleFrame
+        let scale = min(1 / snapshot.document.backingScale,
+                        available.width / CGFloat(snapshot.preview.width),
+                        available.height / CGFloat(snapshot.preview.height))
+        let size = CGSize(width: CGFloat(snapshot.preview.width) * scale, height: CGFloat(snapshot.preview.height) * scale)
+        let topLeft = CGPoint(x: available.minX, y: available.maxY)
+        let x = max(available.minX, min(topLeft.x, available.maxX - size.width))
+        let y = max(available.minY, min(topLeft.y - size.height, available.maxY - size.height))
+        let fallback = CGRect(origin: CGPoint(x: x, y: y), size: size)
+        let window = PinnedScreenshot(snapshot: snapshot, frame: snapshot.screenFrame ?? fallback)
+        window.delegate = self
+        window.onEdit = { [weak self, weak window] in
+            if let window { self?.editPin(window) }
+        }
+        pins.append(window)
+        window.orderFrontRegardless()
+    }
+
+    private func editPin(_ pin: PinnedScreenshot) {
+        guard !starting, selection == nil,
+              !editors.contains(where: { $0.window is CaptureWindow }),
+              let screen = pin.screen ?? NSScreen.main else { return }
+        let frame = pin.imageFrame
+        let window = CaptureWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.setFrame(screen.frame, display: false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        window.isReleasedWhenClosed = false
+        let rect = CGRect(x: frame.minX - screen.frame.minX, y: screen.frame.maxY - frame.maxY,
+                          width: frame.width, height: frame.height)
+        pin.orderOut(nil)
+        openEditor(image: pin.document.image, screen: screen, overlay: CaptureOverlay(window: window, region: rect),
+                   editingPin: pin)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closed = notification.object as? NSWindow else { return }
+        let onClose = editors.first { $0.window === closed }?.onClose
+        editors.removeAll { $0.window === closed }
+        pins.removeAll { $0 === closed }
+        onClose?()
+    }
+
+    private func showError(_ title: String, _ message: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.runModal()
+    }
+}
+
+@main struct YCaptureMain {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        let delegate = YCaptureApp()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}

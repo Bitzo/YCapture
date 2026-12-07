@@ -1,0 +1,36 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+app="$PWD/dist/YCapture.app"
+mkdir -p .build/manifest-modules "$app/Contents/MacOS" "$app/Contents/Resources"
+swiftc -module-cache-path "$PWD/.build/manifest-modules" \
+  Sources/YuCap/BrandMark.swift Scripts/draw-app-icon.swift -o .build/draw-app-icon
+.build/draw-app-icon "$PWD/.build/YCapture.iconset" "$app/Contents/Resources/YCapture.icns"
+swiftc -O -parse-as-library -module-name YCapture \
+  -module-cache-path "$PWD/.build/manifest-modules" \
+  -target "$(uname -m)-apple-macosx14.0" \
+  Sources/YuCap/*.swift -o "$app/Contents/MacOS/YCapture"
+
+cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.yucap.local</string>
+  <key>CFBundleName</key><string>YCapture</string>
+  <key>CFBundleDisplayName</key><string>YCapture</string>
+  <key>CFBundleIconFile</key><string>YCapture</string>
+  <key>CFBundleExecutable</key><string>YCapture</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSScreenCaptureUsageDescription</key><string>YCapture 需要读取选区所在的屏幕，以生成截图。</string>
+</dict>
+</plist>
+PLIST
+
+codesign --force --sign - "$app"
+printf '%s\n' "$app"

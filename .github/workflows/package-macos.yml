@@ -1,0 +1,71 @@
+name: Package macOS app
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build YCapture
+        run: |
+          ./Scripts/build-app.sh
+          codesign --verify --strict dist/YCapture.app
+
+      - name: Package disk image
+        id: dmg
+        run: |
+          version="$(plutil -extract CFBundleShortVersionString raw dist/YCapture.app/Contents/Info.plist)"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match app version $version."
+              exit 1
+          fi
+          app_disk="$(./Scripts/package-dmg.sh)"
+          printf 'path=%s\n' "$app_disk" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: YCapture-macOS
+          path: ${{ steps.dmg.outputs.path }}
+          compression-level: 0
+          if-no-files-found: error
+
+  draft-release:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: YCapture-macOS
+          path: release-assets
+
+      - name: Create or update draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if draft="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
+              if [[ "$draft" != true ]]; then
+                  echo "Release $tag is published; its assets were left as-is."
+                  exit 0
+              fi
+              gh release upload "$tag" release-assets/*.dmg --repo "$GITHUB_REPOSITORY" --clobber
+          else
+              gh release create "$tag" release-assets/*.dmg --repo "$GITHUB_REPOSITORY" \
+                  --verify-tag --draft --title "YCapture ${tag#v}" --generate-notes
+          fi

@@ -1,0 +1,125 @@
+import AppKit
+
+enum TextDecoration: String, CaseIterable {
+    case plain, solid, border
+
+    var label: String {
+        switch self {
+        case .plain: "纯文字"
+        case .solid: "实底"
+        case .border: "边框"
+        }
+    }
+}
+
+enum CalloutMarker: String, CaseIterable {
+    case dot, ring, diamond
+
+    var label: String {
+        switch self {
+        case .dot: "实心点"
+        case .ring: "空心点"
+        case .diamond: "菱形"
+        }
+    }
+}
+
+enum MosaicMode: String, CaseIterable {
+    case pixelated, blurred
+
+    var label: String {
+        switch self {
+        case .pixelated: "像素块"
+        case .blurred: "高斯模糊"
+        }
+    }
+}
+
+struct ToolStyle: Equatable {
+    var color: NSColor
+    var size: CGFloat
+    var opacity: CGFloat
+    var decoration: TextDecoration
+    var decorationColor: NSColor
+    var marker: CalloutMarker
+    var markerColor: NSColor
+    var mosaicMode: MosaicMode
+
+    init(tool: DrawingTool, defaults: UserDefaults = .standard) {
+        let saved = defaults.dictionary(forKey: tool.styleKey) ?? [:]
+        let defaultColor: NSColor = tool == .highlight ? .systemYellow : tool == .callout ? .white : .systemRed
+        color = Self.readColor(saved["color"], fallback: defaultColor)
+        size = Self.value(saved["size"], range: tool.sizeRange, fallback: tool.defaultSize)
+        opacity = Self.value(saved["opacity"], range: 10...85, fallback: tool == .focus ? 57 : 40)
+        decoration = TextDecoration(rawValue: saved["decoration"] as? String ?? "") ?? (tool == .callout ? .solid : .plain)
+        decorationColor = Self.readColor(saved["decorationColor"], fallback: tool == .callout ? .systemRed : .white)
+        marker = CalloutMarker(rawValue: saved["marker"] as? String ?? "") ?? .ring
+        markerColor = Self.readColor(saved["markerColor"], fallback: .systemRed)
+        mosaicMode = MosaicMode(rawValue: saved["mosaicMode"] as? String ?? "") ?? .pixelated
+    }
+
+    func save(for tool: DrawingTool, defaults: UserDefaults = .standard) {
+        var values: [String: Any] = ["size": size, "opacity": opacity,
+                                     "decoration": decoration.rawValue, "marker": marker.rawValue,
+                                     "mosaicMode": mosaicMode.rawValue]
+        for (key, value) in [("color", color), ("decorationColor", decorationColor), ("markerColor", markerColor)] {
+            if let rgb = value.usingColorSpace(.sRGB) {
+                values[key] = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
+            }
+        }
+        defaults.set(values, forKey: tool.styleKey)
+    }
+
+    private static func readColor(_ saved: Any?, fallback: NSColor) -> NSColor {
+        guard let values = saved as? [Double], values.count == 3, values.allSatisfy({ (0...1).contains($0) }) else {
+            return fallback
+        }
+        return NSColor(srgbRed: values[0], green: values[1], blue: values[2], alpha: 1)
+    }
+
+    private static func value(_ saved: Any?, range: ClosedRange<Double>, fallback: CGFloat) -> CGFloat {
+        guard let value = (saved as? NSNumber)?.doubleValue, range.contains(value) else { return fallback }
+        return value
+    }
+}
+
+extension DrawingTool {
+    var styleKey: String { "annotation.style.\(rawValue)" }
+    var usesColor: Bool { self != .mosaic && self != .focus }
+    var usesOpacity: Bool { self == .highlight || self == .focus }
+    var usesText: Bool { self == .text || self == .callout }
+
+    var sizeLabel: String? {
+        switch self {
+        case .text, .callout: "字号"
+        case .number: "圆点直径"
+        case .mosaic: "像素块"
+        case .focus: nil
+        default: "粗细"
+        }
+    }
+
+    var defaultSize: CGFloat {
+        switch self {
+        case .text, .callout: 18
+        case .number: 24
+        case .mosaic: 14
+        case .highlight: 13
+        default: 3
+        }
+    }
+
+    var sizeRange: ClosedRange<Double> {
+        switch self {
+        case .text, .callout: 10...72
+        case .number: 14...64
+        case .mosaic: 4...48
+        case .highlight: 4...44
+        default: 1...16
+        }
+    }
+}
+
+extension NSColor {
+    static let yuCapAccent = NSColor(srgbRed: 33 / 255, green: 138 / 255, blue: 238 / 255, alpha: 1)
+}
