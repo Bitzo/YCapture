@@ -28,7 +28,7 @@ import ScreenCaptureKit
         menu.addItem(.separator())
         let support = menu.addItem(withTitle: "支持与反馈", action: #selector(openSupport), keyEquivalent: "")
         support.target = self
-        let version = menu.addItem(withTitle: "版本 \(AppInfo.version)", action: #selector(openReleases), keyEquivalent: "")
+        let version = menu.addItem(withTitle: AppInfo.versionLabel, action: #selector(openReleases), keyEquivalent: "")
         version.target = self
         let checkUpdates = menu.addItem(withTitle: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
         checkUpdates.target = self
@@ -190,7 +190,7 @@ import ScreenCaptureKit
                 self.updater.presentPendingPromptIfReady()
                 return
             }
-            let overlay = CaptureOverlay(window: window, region: rect)
+            let overlay = CaptureOverlay(window: window, region: rect, source: source, desktopApp: desktopApp)
             self.openEditor(image: image, screen: screen, overlay: overlay)
         }
         selection = window

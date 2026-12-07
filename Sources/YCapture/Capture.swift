@@ -3,16 +3,48 @@ import ScreenCaptureKit
 
 struct CaptureSource {
     let screen: NSScreen
-    let filter: SCContentFilter
+    private let display: SCDisplay
+    private let visiblePinIDs: Set<CGWindowID>
+    private let filter: SCContentFilter
 
     init?(screen: NSScreen, content: SCShareableContent, visiblePinIDs: Set<CGWindowID>) {
         guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
               let display = content.displays.first(where: { $0.displayID == id.uint32Value })
         else { return nil }
-        self.screen = screen
         let ownApps = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
         let visiblePins = content.windows.filter { visiblePinIDs.contains($0.windowID) }
-        filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: visiblePins)
+        self.init(screen: screen, display: display, visiblePinIDs: visiblePinIDs,
+                  filter: SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: visiblePins))
+    }
+
+    private init(screen: NSScreen, display: SCDisplay, visiblePinIDs: Set<CGWindowID>, filter: SCContentFilter) {
+        self.screen = screen
+        self.display = display
+        self.visiblePinIDs = visiblePinIDs
+        self.filter = filter
+    }
+
+    func excludingScrollWindows(_ windowNumbers: [Int]) async throws -> CaptureSource {
+        let windowIDs = Set(windowNumbers.compactMap { $0 > 0 ? CGWindowID(exactly: $0) : nil })
+        guard windowIDs.count == windowNumbers.count else { throw CaptureSourceError.scrollWindowsUnavailable }
+        // The initial desktop snapshot predates the scroll windows and may not list our accessory app.
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        let processID = ProcessInfo.processInfo.processIdentifier
+        let excluded = content.windows.filter { window in
+            windowIDs.contains(window.windowID) ||
+                (window.owningApplication?.processID == processID && !visiblePinIDs.contains(window.windowID))
+        }
+        let liveFilter: SCContentFilter
+        if windowIDs.isSubset(of: Set(excluded.map(\.windowID))) {
+            liveFilter = SCContentFilter(display: display, excludingWindows: excluded)
+        } else if let ownApp = content.applications.first(where: { $0.processID == processID }) ??
+                    excluded.compactMap(\.owningApplication).first(where: { $0.processID == processID }) {
+            let visiblePins = content.windows.filter { visiblePinIDs.contains($0.windowID) }
+            liveFilter = SCContentFilter(display: display, excludingApplications: [ownApp], exceptingWindows: visiblePins)
+        } else {
+            throw CaptureSourceError.scrollWindowsUnavailable
+        }
+        return CaptureSource(screen: screen, display: display, visiblePinIDs: visiblePinIDs, filter: liveFilter)
     }
 
     func image(region: CGRect? = nil) async throws -> CGImage {
@@ -25,6 +57,10 @@ struct CaptureSource {
         config.showsCursor = false
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
+}
+
+private enum CaptureSourceError: Error {
+    case scrollWindowsUnavailable
 }
 
 final class CaptureWindow: NSWindow {

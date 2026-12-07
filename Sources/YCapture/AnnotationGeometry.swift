@@ -5,13 +5,16 @@ extension Annotation {
     func bounds(scale: CGFloat) -> CGRect {
         let first = points[0]
         switch tool {
+        case .line, .arrow:
+            let box = linePath(scale: scale).boundingBoxOfPath
+            return box.isNull ? CGRect(origin: first, size: .zero) : box
         case .number:
             let diameter = style.size * scale
             return CGRect(x: first.x - diameter / 2, y: first.y - diameter / 2, width: diameter, height: diameter)
         case .text:
             return labelBounds(scale: scale)
         case .callout:
-            let radius = 5 * scale
+            let radius = calloutMarkerRadius(scale: scale) + scale
             let marker = CGRect(x: first.x - radius, y: first.y - radius, width: radius * 2, height: radius * 2)
             return labelBounds(scale: scale).union(marker)
         default:
@@ -21,7 +24,69 @@ extension Annotation {
         }
     }
 
+    private var lineGeometry: (midpoint: CGPoint, normal: CGVector, length: CGFloat) {
+        let first = points[0]
+        let last = points[points.count - 1]
+        let dx = last.x - first.x
+        let dy = last.y - first.y
+        let length = hypot(dx, dy)
+        let normal = length > 0 ? CGVector(dx: -dy / length, dy: dx / length) : .zero
+        return (CGPoint(x: first.x + dx / 2, y: first.y + dy / 2), normal, length)
+    }
+
+    func linePath(scale: CGFloat) -> CGPath {
+        let first = points[0]
+        let last = points[points.count - 1]
+        let line = lineGeometry
+        let path = CGMutablePath()
+        path.move(to: first)
+        guard line.length > 0 else {
+            path.addLine(to: last)
+            return path
+        }
+        var tangentStart = first
+        if style.lineBend == 0 {
+            path.addLine(to: last)
+        } else {
+            // The diamond is on the curve at t = 0.5, halfway to the quadratic control point.
+            let offset = style.lineBend * line.length * 2
+            let control = CGPoint(x: line.midpoint.x + line.normal.dx * offset,
+                                  y: line.midpoint.y + line.normal.dy * offset)
+            path.addQuadCurve(to: last, control: control)
+            tangentStart = control
+        }
+        if tool == .arrow {
+            let angle = atan2(last.y - tangentStart.y, last.x - tangentStart.x)
+            let length = min(max(9, style.size * 4) * scale, line.length * 0.7)
+            for side in [-0.52, 0.52] {
+                path.move(to: last)
+                path.addLine(to: CGPoint(x: last.x - length * cos(angle + side),
+                                         y: last.y - length * sin(angle + side)))
+            }
+        }
+        return path
+    }
+
+    func rectanglePath(scale: CGFloat) -> CGPath {
+        let box = bounds(scale: scale)
+        let radius = min(style.cornerRadius * scale, box.width / 2, box.height / 2)
+        guard radius > 0 else { return CGPath(rect: box, transform: nil) }
+        return CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+
     var textPosition: CGPoint { points[points.count - 1] }
+
+    var isNumberedCallout: Bool { tool == .callout && style.marker == .counter }
+
+    func calloutMarkerRadius(scale: CGFloat) -> CGFloat {
+        (style.marker == .counter ? 9 : 4) * scale
+    }
+
+    func hitsCalloutMarker(at point: CGPoint, tolerance: CGFloat, scale: CGFloat) -> Bool {
+        tool == .callout
+            && distance(point, to: points[0]) <= calloutMarkerRadius(scale: scale) + scale + tolerance
+            && !labelBounds(scale: scale).contains(point)
+    }
 
     func labelPadding(scale: CGFloat) -> CGSize {
         style.decoration == .plain ? .zero : CGSize(width: 8 * scale, height: 5 * scale)
@@ -67,35 +132,49 @@ extension Annotation {
     }
 
     func contains(_ point: CGPoint, tolerance: CGFloat, scale: CGFloat, includesInterior: Bool) -> Bool {
-        let box = bounds(scale: scale)
         let margin = tolerance + style.size * scale / 2
         switch tool {
-        case .line, .arrow, .pen, .highlight:
+        case .line, .arrow:
+            if points.first == points.last { return distance(point, to: points[0]) <= margin }
+            return linePath(scale: scale).copy(strokingWithWidth: margin * 2, lineCap: .round, lineJoin: .round,
+                                              miterLimit: 1).contains(point)
+        case .pen, .highlight:
             if points.count == 1 { return distance(point, to: points[0]) <= margin }
             return zip(points, points.dropFirst()).contains { start, end in
                 distance(point, toSegmentFrom: start, to: end) <= margin
-            } || (tool == .arrow && distance(point, to: points[points.count - 1]) <= margin * 1.4)
+            }
         case .ellipse, .number:
+            let box = bounds(scale: scale)
             let edge = tool == .ellipse ? margin : tolerance
             guard ellipseContains(point, in: box.insetBy(dx: -edge, dy: -edge)) else { return false }
             return tool == .number || includesInterior || !ellipseContains(point, in: box.insetBy(dx: edge, dy: edge))
         case .callout:
             return labelBounds(scale: scale).insetBy(dx: -tolerance, dy: -tolerance).contains(point)
-                || distance(point, to: points[0]) <= 5 * scale + tolerance
+                || hitsCalloutMarker(at: point, tolerance: tolerance, scale: scale)
                 || distance(point, toSegmentFrom: points[0], to: leaderEnd(scale: scale)) <= tolerance
+        case .rectangle where style.cornerRadius > 0:
+            let path = rectanglePath(scale: scale)
+            return (includesInterior && path.contains(point))
+                || path.copy(strokingWithWidth: margin * 2, lineCap: .round, lineJoin: .round,
+                             miterLimit: 1).contains(point)
         case .rectangle, .focus:
+            let box = bounds(scale: scale)
             let edge = tool == .focus ? tolerance : margin
             return box.insetBy(dx: -edge, dy: -edge).contains(point)
                 && (includesInterior || !box.insetBy(dx: edge, dy: edge).contains(point))
         default:
-            return box.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
+            return bounds(scale: scale).insetBy(dx: -tolerance, dy: -tolerance).contains(point)
         }
     }
 
     func handles(scale: CGFloat, padding: CGFloat) -> [CGPoint] {
         switch tool {
         case .line, .arrow:
-            return [points[0], points[points.count - 1]]
+            let line = lineGeometry
+            let offset = style.lineBend * line.length
+            let center = CGPoint(x: line.midpoint.x + line.normal.dx * offset,
+                                 y: line.midpoint.y + line.normal.dy * offset)
+            return [points[0], points[points.count - 1], center]
         case .callout:
             let box = labelBounds(scale: scale).insetBy(dx: -padding, dy: -padding)
             return [points[0], textPosition, CGPoint(x: box.maxX, y: box.midY)]
@@ -118,11 +197,22 @@ extension Annotation {
         var updated = self
         let dx = point.x - start.x
         let dy = point.y - start.y
+        if tool == .callout && handle == nil {
+            updated.points[1].x += dx
+            updated.points[1].y += dy
+            return updated
+        }
         guard let handle else {
             updated.points = points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
             return updated
         }
         switch tool {
+        case .line where handle == 2, .arrow where handle == 2:
+            let line = lineGeometry
+            guard line.length > 0 else { return updated }
+            let offset = style.lineBend * line.length + dx * line.normal.dx + dy * line.normal.dy
+            let range = ToolStyle.lineBendRange
+            updated.style.lineBend = abs(offset) < scale ? 0 : min(range.upperBound, max(range.lowerBound, offset / line.length))
         case .line, .arrow:
             let index = handle == 0 ? 0 : points.count - 1
             updated.points[index].x += dx

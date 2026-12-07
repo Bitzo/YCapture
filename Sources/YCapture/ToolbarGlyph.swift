@@ -2,8 +2,8 @@ import AppKit
 
 enum ToolbarIcon: String, CaseIterable {
     case rectangle, ellipse, line, arrow, pen, highlight, text, number, callout, mosaic, focus
-    case undo, redo, copy, save, airDrop, pin, close, complete, edit, delete
-    case plainText, solidText, borderText, markerDot, markerRing, markerDiamond, blur
+    case scrollCapture, scrollHorizontal, back, undo, redo, copy, save, airDrop, pin, close, complete, edit, delete
+    case plainText, solidText, borderText, markerDot, markerRing, markerDiamond, markerCounter, blur, curve
 
     private static let images = Dictionary(uniqueKeysWithValues: allCases.map { ($0, $0.makeImage()) })
 
@@ -42,6 +42,11 @@ enum ToolbarIcon: String, CaseIterable {
                 trace(p(3.5, 4), p(14.5, 14))
                 dot(3.5, 4, 1.15)
                 dot(14.5, 14, 1.15)
+            case .curve:
+                path.move(to: p(3.5, 4))
+                path.curve(to: p(14.5, 8), controlPoint1: p(3.7, 13.7), controlPoint2: p(11, 15.2))
+                dot(3.5, 4, 1.15)
+                dot(14.5, 8, 1.15)
             case .arrow:
                 trace(p(3.5, 4), p(14, 14))
                 trace(p(8.5, 14), p(14, 14), p(14, 8.5))
@@ -102,6 +107,17 @@ enum ToolbarIcon: String, CaseIterable {
                 }
                 rect(outer.minX, outer.minY, outer.width, outer.height, radius: 2.1)
                 rect(center.minX, center.minY, center.width, center.height, radius: 0.65)
+            case .scrollCapture, .scrollHorizontal:
+                if self == .scrollHorizontal {
+                    let turn = AffineTransform(m11: 0, m12: 1, m21: -1, m22: 0, tX: 18, tY: 0)
+                    (turn as NSAffineTransform).concat()
+                }
+                rect(3.5, 2.5, 11, 13, radius: 2.2)
+                trace(p(6.5, 12), p(9, 9.5), p(11.5, 12))
+                trace(p(6.5, 8), p(9, 5.5), p(11.5, 8))
+            case .back:
+                trace(p(14.5, 9), p(3.5, 9))
+                trace(p(8, 13.5), p(3.5, 9), p(8, 4.5))
             case .undo, .redo:
                 if self == .redo {
                     let flip = AffineTransform(m11: -1, m12: 0, m21: 0, m22: 1, tX: 18, tY: 0)
@@ -167,6 +183,9 @@ enum ToolbarIcon: String, CaseIterable {
             case .markerDiamond:
                 trace(p(9, 13), p(13, 9), p(9, 5), p(5, 9), closes: true)
                 path.fill()
+            case .markerCounter:
+                circle(9, 9, 6)
+                trace(p(7.6, 10.2), p(9, 11.7), p(9, 6.4))
             case .blur:
                 for (radius, opacity) in [(6.5, 0.17), (4.7, 0.31), (2.9, 0.55), (1.2, 0.9)] as [(CGFloat, CGFloat)] {
                     NSColor.black.withAlphaComponent(opacity).setFill()

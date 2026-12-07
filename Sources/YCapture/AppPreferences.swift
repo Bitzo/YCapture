@@ -3,7 +3,13 @@ import Carbon.HIToolbox
 
 enum AppInfo {
     static let name = "YCapture"
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3"
+    static let versionLabel: String = {
+        let label = "版本 V\(version)"
+        guard let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+              !build.isEmpty else { return label }
+        return "\(label) (\(build))"
+    }()
     static let repositoryURL = URL(string: "https://github.com/Bitzo/YCapture")!
     static let releasesURL = URL(string: "https://github.com/Bitzo/YCapture/releases")!
     static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/Bitzo/YCapture/releases/latest")!

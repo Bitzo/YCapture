@@ -2,11 +2,22 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-app="$PWD/dist/YCapture.app"
+app="${YCAPTURE_APP_PATH:-$PWD/dist/YCapture.app}"
+build_number="${YCAPTURE_BUILD_NUMBER:-2}"
+if [[ -z "${YCAPTURE_BUILD_NUMBER:-}" && -f dist/.ycapture-build-number ]]; then
+    build_number="$(cat dist/.ycapture-build-number)"
+fi
+if [[ ! "$build_number" =~ ^[1-9][0-9]*(\.[0-9]+)?$ ]]; then
+    printf 'Invalid YCapture build number: %s\n' "$build_number" >&2
+    exit 1
+fi
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/ycapture-build.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
 mkdir -p .build/manifest-modules "$app/Contents/MacOS" "$app/Contents/Resources"
 swiftc -module-cache-path "$PWD/.build/manifest-modules" \
-  Sources/YCapture/BrandMark.swift Scripts/draw-app-icon.swift -o .build/draw-app-icon
-.build/draw-app-icon "$PWD/.build/YCapture.iconset" "$app/Contents/Resources/YCapture.icns"
+  Sources/YCapture/BrandMark.swift Scripts/draw-app-icon.swift -o "$work/draw-app-icon"
+"$work/draw-app-icon" "$work/YCapture.iconset" "$app/Contents/Resources/YCapture.icns"
 swiftc -O -parse-as-library -module-name YCapture \
   -module-cache-path "$PWD/.build/manifest-modules" \
   -target "$(uname -m)-apple-macosx14.0" \
@@ -23,14 +34,14 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIconFile</key><string>YCapture</string>
   <key>CFBundleExecutable</key><string>YCapture</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.2</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleShortVersionString</key><string>0.3</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSScreenCaptureUsageDescription</key><string>YCapture 需要读取选区所在的屏幕，以生成截图。</string>
 </dict>
 </plist>
 PLIST
+plutil -insert CFBundleVersion -string "$build_number" "$app/Contents/Info.plist"
 
 sign_identity="${SIGN_IDENTITY:-}"
 if [[ -z "$sign_identity" ]]; then

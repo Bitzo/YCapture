@@ -13,13 +13,14 @@ enum TextDecoration: String, CaseIterable {
 }
 
 enum CalloutMarker: String, CaseIterable {
-    case dot, ring, diamond
+    case dot, ring, diamond, counter
 
     var label: String {
         switch self {
         case .dot: "实心点"
         case .ring: "空心点"
         case .diamond: "菱形"
+        case .counter: "计数器"
         }
     }
 }
@@ -36,8 +37,14 @@ enum MosaicMode: String, CaseIterable {
 }
 
 struct ToolStyle: Equatable {
+    static let cornerRadiusRange: ClosedRange<Double> = 0...100
+    static let lineBendRange: ClosedRange<Double> = -2...2
+    static let defaultLineBend: CGFloat = 0.22
+
     var color: NSColor
     var size: CGFloat
+    var cornerRadius: CGFloat
+    var lineBend: CGFloat
     var opacity: CGFloat
     var decoration: TextDecoration
     var decorationColor: NSColor
@@ -50,6 +57,8 @@ struct ToolStyle: Equatable {
         let defaultColor: NSColor = tool == .highlight ? .systemYellow : tool == .callout ? .white : .systemRed
         color = Self.readColor(saved["color"], fallback: defaultColor)
         size = Self.value(saved["size"], range: tool.sizeRange, fallback: tool.defaultSize)
+        cornerRadius = Self.value(saved["cornerRadius"], range: Self.cornerRadiusRange, fallback: 0)
+        lineBend = Self.value(saved["lineBend"], range: Self.lineBendRange, fallback: 0)
         opacity = Self.value(saved["opacity"], range: 10...85, fallback: tool == .focus ? 57 : 40)
         decoration = TextDecoration(rawValue: saved["decoration"] as? String ?? "") ?? (tool == .callout ? .solid : .plain)
         decorationColor = Self.readColor(saved["decorationColor"], fallback: tool == .callout ? .systemRed : .white)
@@ -62,6 +71,8 @@ struct ToolStyle: Equatable {
         var values: [String: Any] = ["size": size, "opacity": opacity,
                                      "decoration": decoration.rawValue, "marker": marker.rawValue,
                                      "mosaicMode": mosaicMode.rawValue]
+        if tool == .rectangle { values["cornerRadius"] = cornerRadius }
+        if tool.supportsCurves { values["lineBend"] = lineBend }
         for (key, value) in [("color", color), ("decorationColor", decorationColor), ("markerColor", markerColor)] {
             if let rgb = value.usingColorSpace(.sRGB) {
                 values[key] = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
@@ -88,6 +99,7 @@ extension DrawingTool {
     var usesColor: Bool { self != .mosaic && self != .focus }
     var usesOpacity: Bool { self == .highlight || self == .focus }
     var usesText: Bool { self == .text || self == .callout }
+    var supportsCurves: Bool { self == .line || self == .arrow }
 
     var sizeLabel: String? {
         switch self {

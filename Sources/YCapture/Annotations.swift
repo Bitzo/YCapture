@@ -1,5 +1,4 @@
 import AppKit
-import CoreText
 
 enum DrawingTool: String, CaseIterable {
     case rectangle, ellipse, line, arrow, pen, highlight, text, number, callout, mosaic, focus
@@ -25,7 +24,7 @@ enum DrawingTool: String, CaseIterable {
         case .arrow: "箭头"
         case .rectangle: "矩形"
         case .ellipse: "圆形"
-        case .line: "直线"
+        case .line: "线条"
         case .pen: "画笔"
         case .highlight: "荧光笔"
         case .text: "文本"
@@ -38,10 +37,10 @@ enum DrawingTool: String, CaseIterable {
 
     var summary: String {
         switch self {
-        case .rectangle: "绘制矩形框，按住 Shift 可约束为正方形"
+        case .rectangle: "绘制矩形框，可调节圆角，按住 Shift 可约束为正方形"
         case .ellipse: "绘制圆形或椭圆，按住 Shift 可约束为正圆"
-        case .line: "绘制直线，用于连接或指向目标区域"
-        case .arrow: "绘制带箭头的直线，突出指示重点位置"
+        case .line: "绘制直线或曲线，拖动中间控制点调整弧度"
+        case .arrow: "绘制直线或曲线箭头，拖动中间控制点调整弧度"
         case .pen: "自由手绘线条，可调节颜色与粗细"
         case .highlight: "半透明荧光标记，可调节颜色、粗细与不透明度"
         case .text: "添加文字说明，支持纯文字、实底与边框样式"
@@ -175,17 +174,25 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
 
     private func render(in context: CGContext, includeDraft: Bool = false) {
         context.draw(image, in: imageBounds)
+        var calloutCount = 0
+        var editingCalloutNumber: Int?
         for annotation in annotations {
-            if includeDraft && annotation.id == editingText?.id { continue }
-            if includeDraft && annotation.id == draft?.id, let draft {
-                draw(draft, in: context)
-            } else {
-                draw(annotation, in: context)
+            if includeDraft, let editingText, annotation.id == editingText.id {
+                if editingText.isNumberedCallout {
+                    calloutCount += 1
+                    editingCalloutNumber = calloutCount
+                }
+                continue
             }
+            let item = includeDraft && annotation.id == draft?.id ? draft ?? annotation : annotation
+            if item.isNumberedCallout { calloutCount += 1 }
+            draw(item, in: context, calloutNumber: item.isNumberedCallout ? calloutCount : nil)
         }
         if includeDraft, drag == nil, let draft { draw(draft, in: context) }
         if includeDraft, let preview = editingPreview(), let textEditor {
-            if preview.tool == .callout { preview.drawLeader(in: context, scale: backingScale) }
+            if preview.tool == .callout {
+                preview.drawLeader(in: context, scale: backingScale, number: editingCalloutNumber ?? calloutCount + 1)
+            }
             preview.drawLabel(in: context, scale: backingScale, includeText: textEditor.string.isEmpty)
             let bounds = preview.labelBounds(scale: backingScale).insetBy(dx: -2 * backingScale, dy: -2 * backingScale)
             let outline = CGPath(roundedRect: bounds, cornerWidth: 6 * backingScale, cornerHeight: 6 * backingScale, transform: nil)
@@ -197,7 +204,7 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         if includeDraft, let anchor = calloutAnchor, let style {
             let end = calloutPreview ?? anchor
             let preview = Annotation(tool: .callout, style: style, points: [anchor, end])
-            preview.drawLeader(in: context, scale: backingScale, previewEnd: end)
+            preview.drawLeader(in: context, scale: backingScale, number: calloutCount + 1, previewEnd: end)
         }
     }
 
@@ -271,15 +278,18 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
             NSCursor.crosshair.set()
             return
         }
-        let hover = tool != nil && event.modifierFlags.contains(.option) ? nil : annotation(at: point(for: event))
+        let point = point(for: event)
+        let hover = tool != nil && event.modifierFlags.contains(.option) ? nil : annotation(at: point)
         if hoveredID != hover?.id {
             hoveredID = hover?.id
             needsDisplay = true
         }
         let cursor: NSCursor
-        if let index = selectedIndex, annotations[index].tool.usesText,
+        if hover?.hitsCalloutMarker(at: point, tolerance: hitTolerance, scale: backingScale) == true {
+            cursor = .openHand
+        } else if let index = selectedIndex, annotations[index].tool.usesText,
            let handle = annotations[index].handles(scale: backingScale, padding: selectionPadding).last,
-           distance(handle, to: point(for: event)) <= 8 / displayScale {
+           distance(handle, to: point) <= 8 / displayScale {
             cursor = .resizeLeftRight
         } else {
             cursor = hover.map { $0.tool.usesText ? .iBeam : .openHand } ?? drawingCursor
@@ -303,17 +313,17 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
     }
 
     private func annotation(at point: CGPoint) -> Annotation? {
-        let tolerance = 6 / displayScale
         return annotations.last {
-            $0.contains(point, tolerance: tolerance, scale: backingScale, includesInterior: false)
+            $0.contains(point, tolerance: hitTolerance, scale: backingScale, includesInterior: false)
         } ?? annotations.last {
             ($0.tool != .focus || $0.id == selectedID || tool == nil)
-                && $0.contains(point, tolerance: tolerance, scale: backingScale, includesInterior: true)
+                && $0.contains(point, tolerance: hitTolerance, scale: backingScale, includesInterior: true)
         }
     }
 
     private var heightScale: CGFloat { bounds.height / imageBounds.height }
     private var selectionPadding: CGFloat { 4 / displayScale }
+    private var hitTolerance: CGFloat { 6 / displayScale }
 
     private func point(for event: NSEvent) -> CGPoint {
         let point = convert(event.locationInWindow, from: nil)
@@ -324,6 +334,7 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if finishCalloutEditing() { return }
         commitText()
         window?.makeFirstResponder(self)
         clearHover()
@@ -335,18 +346,23 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         }
         let forceDrawing = tool != nil && event.modifierFlags.contains(.option)
         if !forceDrawing {
-            if event.clickCount == 2, let hit = annotation(at: point), hit.tool.usesText {
+            let hit = annotation(at: point)
+            if let hit, hit.hitsCalloutMarker(at: point, tolerance: hitTolerance, scale: backingScale) {
+                if selectedID != hit.id { select(hit.id) }
+                drag = (hit.id, point, 0)
+                NSCursor.closedHand.set()
+                return
+            }
+            if event.clickCount == 2, let hit, hit.tool.usesText {
                 select(hit.id)
                 startText(hit)
                 return
             }
-            if let index = selectedIndex,
-               let handle = annotations[index].handles(scale: backingScale, padding: selectionPadding)
-                   .firstIndex(where: { distance($0, to: point) <= 8 / displayScale }) {
+            if let index = selectedIndex, let handle = handleIndex(on: annotations[index], near: point) {
                 drag = (annotations[index].id, point, handle)
                 return
             }
-            if let hit = annotation(at: point) {
+            if let hit {
                 select(hit.id)
                 drag = (hit.id, point, nil)
                 return
@@ -367,6 +383,19 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
             append(annotation)
         default: draft = annotation
         }
+    }
+
+    private func handleIndex(on annotation: Annotation, near point: CGPoint) -> Int? {
+        let handles = annotation.handles(scale: backingScale, padding: selectionPadding)
+        let reach = 8 / displayScale
+        if annotation.tool == .callout {
+            return handles.indices.dropFirst().first { distance(handles[$0], to: point) <= reach }
+        }
+        guard annotation.tool.supportsCurves else {
+            return handles.firstIndex { distance($0, to: point) <= reach }
+        }
+        return handles.indices.min { distance(handles[$0], to: point) < distance(handles[$1], to: point) }
+            .flatMap { distance(handles[$0], to: point) <= reach ? $0 : nil }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -401,6 +430,7 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
 
     override func mouseUp(with event: NSEvent) {
         if let drag {
+            if drag.handle == 0 && selectedTool == .callout { NSCursor.openHand.set() }
             if let draft, let index = selectedIndex, annotations[index].id == drag.id {
                 let before = annotations
                 annotations[index] = draft
@@ -626,6 +656,12 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         return true
     }
 
+    @discardableResult func finishCalloutEditing() -> Bool {
+        guard editingText?.tool == .callout else { return false }
+        commitText()
+        return true
+    }
+
     func commitText() {
         guard let editor = textEditor, var annotation = editingText else { return }
         annotation.text = editor.string.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -672,11 +708,32 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
     }
 
     private func drawSelection(_ annotation: Annotation) {
-        if annotation.tool != .line && annotation.tool != .arrow { drawOutline(annotation, hovering: false) }
+        if !annotation.tool.supportsCurves { drawOutline(annotation, hovering: false) }
         let accent = NSColor.yuCapAccent
-        for point in annotation.handles(scale: backingScale, padding: selectionPadding) {
+        let handles = annotation.handles(scale: backingScale, padding: selectionPadding)
+        for (index, point) in handles.enumerated() {
+            if annotation.tool == .callout && index == 0 {
+                guard !annotation.labelBounds(scale: backingScale).contains(point) else { continue }
+                let radius = annotation.calloutMarkerRadius(scale: backingScale)
+                let ring = CGRect(x: (point.x - radius) * displayScale, y: (point.y - radius) * heightScale,
+                                  width: radius * 2 * displayScale, height: radius * 2 * heightScale)
+                    .insetBy(dx: -2, dy: -2)
+                accent.setStroke()
+                NSBezierPath(ovalIn: ring).stroke()
+                continue
+            }
             let spot = CGRect(x: point.x * displayScale - 3.5, y: point.y * heightScale - 3.5, width: 7, height: 7)
-            let handle = NSBezierPath(roundedRect: spot, xRadius: 2, yRadius: 2)
+            let handle: NSBezierPath
+            if annotation.tool.supportsCurves && index == 2 {
+                handle = NSBezierPath()
+                handle.move(to: CGPoint(x: spot.midX, y: spot.minY))
+                handle.line(to: CGPoint(x: spot.maxX, y: spot.midY))
+                handle.line(to: CGPoint(x: spot.midX, y: spot.maxY))
+                handle.line(to: CGPoint(x: spot.minX, y: spot.midY))
+                handle.close()
+            } else {
+                handle = NSBezierPath(roundedRect: spot, xRadius: 2, yRadius: 2)
+            }
             NSColor.white.setFill()
             handle.fill()
             accent.setStroke()
@@ -685,7 +742,7 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         }
     }
 
-    private func draw(_ annotation: Annotation, in context: CGContext) {
+    private func draw(_ annotation: Annotation, in context: CGContext, calloutNumber: Int? = nil) {
         guard let first = annotation.points.first, let last = annotation.points.last else { return }
         let rect = rectBetween(first, last)
         let width = annotation.style.size * backingScale
@@ -700,20 +757,16 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         context.setLineJoin(.round)
 
         switch annotation.tool {
-        case .rectangle: context.stroke(rect)
+        case .rectangle:
+            if annotation.style.cornerRadius == 0 {
+                context.stroke(rect)
+            } else {
+                context.addPath(annotation.rectanglePath(scale: backingScale))
+                context.strokePath()
+            }
         case .ellipse: context.strokeEllipse(in: rect)
         case .line, .arrow:
-            context.move(to: first)
-            context.addLine(to: last)
-            if annotation.tool == .arrow {
-                let angle = atan2(last.y - first.y, last.x - first.x)
-                let length = min(max(9 * backingScale, width * 4), hypot(last.x - first.x, last.y - first.y) * 0.7)
-                for side in [-0.52, 0.52] {
-                    context.move(to: last)
-                    context.addLine(to: CGPoint(x: last.x - length * cos(angle + side),
-                                                y: last.y - length * sin(angle + side)))
-                }
-            }
+            context.addPath(annotation.linePath(scale: backingScale))
             context.strokePath()
         case .pen, .highlight:
             let lineWidth = width
@@ -731,14 +784,11 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
             }
         case .number:
             let radius = width / 2
-            context.fillEllipse(in: CGRect(x: first.x - radius, y: first.y - radius, width: radius * 2, height: radius * 2))
-            let line = textLine(annotation.text, size: radius * 1.15, color: .white)
-            let glyphs = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-            context.textMatrix = .identity
-            context.textPosition = CGPoint(x: first.x - glyphs.midX, y: first.y - glyphs.midY)
-            CTLineDraw(line, context)
+            drawNumberBadge(annotation.text, at: first, radius: radius, fontSize: radius * 1.15, color: color, in: context)
         case .text, .callout:
-            if annotation.tool == .callout { annotation.drawLeader(in: context, scale: backingScale) }
+            if annotation.tool == .callout {
+                annotation.drawLeader(in: context, scale: backingScale, number: calloutNumber)
+            }
             annotation.drawLabel(in: context, scale: backingScale)
         case .focus:
             guard !rect.isEmpty else { return }

@@ -1,128 +1,286 @@
 import AppKit
 
-@MainActor final class ScrollCapture: NSObject, NSWindowDelegate {
+@MainActor final class ScrollCapture: NSObject {
     private let source: CaptureSource
     private let region: CGRect
-    private var stitcher: ScrollStitcher
-    private let panel: NSPanel
     private let outline: NSWindow
-    private let status = NSTextField(wrappingLabelWithString: "在选区内向下缓慢滚动")
+    private let panel: NSPanel
+    private let previewWindow: NSWindow
+    private let preview = NSImageView()
+    private let status = NSTextField(labelWithString: "正在读取选区…")
+    private let vertical = ToolbarButton()
+    private let horizontal = ToolbarButton()
+    private let finish = ToolbarButton()
+    private var axis: ScrollStitcher.Axis = .vertical
+    private var stitcher: ScrollStitcher?
+    private var liveSource: CaptureSource?
     private var sampling: Task<Void, Never>?
     private var finishing = false
-    private var completion: ((CGImage?) -> Void)?
+    private var completion: ((Bool) -> Void)?
 
-    init?(source: CaptureSource, region: CGRect, first: CGImage, completion: @escaping (CGImage?) -> Void) {
-        guard let stitcher = ScrollStitcher(first: first) else { return nil }
+    init(source: CaptureSource, region: CGRect, completion: @escaping (Bool) -> Void) {
         self.source = source
         self.region = region
-        self.stitcher = stitcher
         self.completion = completion
         let screen = source.screen
         let absolute = CGRect(x: screen.frame.minX + region.minX, y: screen.frame.maxY - region.maxY,
                               width: region.width, height: region.height)
-        outline = NSWindow(contentRect: absolute, styleMask: .borderless, backing: .buffered, defer: false)
-        panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 246, height: 84),
-                        styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel], backing: .buffered, defer: false)
+        let usable = screen.visibleFrame.insetBy(dx: 10, dy: 10)
+        let toolbarFrame = Self.toolbarFrame(beside: absolute, in: usable)
+        let previewFrame = Self.previewFrame(beside: absolute, avoiding: toolbarFrame, in: usable)
+        let outlineFrame = absolute.insetBy(dx: -3, dy: -3)
+        outline = NSWindow(contentRect: outlineFrame, styleMask: .borderless, backing: .buffered, defer: false)
+        panel = ScrollCapturePanel(contentRect: toolbarFrame, styleMask: [.borderless, .nonactivatingPanel],
+                                   backing: .buffered, defer: false)
+        previewWindow = NSWindow(contentRect: previewFrame, styleMask: .borderless, backing: .buffered, defer: false)
         super.init()
 
-        let border = NSView(frame: CGRect(origin: .zero, size: absolute.size))
+        for window in [outline, panel, previewWindow] {
+            window.backgroundColor = .clear
+            window.isOpaque = false
+            window.hasShadow = false
+            window.isReleasedWhenClosed = false
+            window.level = .floating
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        }
+        // Keep the visible stroke outside the sampled rectangle even when it crosses a display edge.
+        outline.setFrame(outlineFrame, display: false)
+        let border = NSView(frame: CGRect(origin: .zero, size: outlineFrame.size))
         border.wantsLayer = true
         border.layer?.borderColor = NSColor.yuCapAccent.cgColor
         border.layer?.borderWidth = 2
         outline.contentView = border
-        outline.backgroundColor = .clear
-        outline.isOpaque = false
-        outline.hasShadow = false
         outline.ignoresMouseEvents = true
-        outline.isReleasedWhenClosed = false
-        outline.level = .floating
-        outline.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        panel.title = "滚动截图"
         panel.isFloatingPanel = true
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.acceptsMouseMovedEvents = true
         panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.delegate = self
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        status.font = .systemFont(ofSize: 12)
-        status.frame = CGRect(x: 12, y: 43, width: 222, height: 33)
-        let cancel = NSButton(title: "取消", target: self, action: #selector(cancelCapture))
-        let finish = NSButton(title: "完成", target: self, action: #selector(finishCapture))
-        cancel.frame = CGRect(x: 91, y: 9, width: 68, height: 27)
-        finish.frame = CGRect(x: 164, y: 9, width: 68, height: 27)
-        finish.bezelStyle = .rounded
-        finish.keyEquivalent = "\r"
-        panel.contentView?.addSubview(status)
-        panel.contentView?.addSubview(cancel)
-        panel.contentView?.addSubview(finish)
-        let usable = screen.visibleFrame.insetBy(dx: 8, dy: 8)
-        let size = panel.frame.size
-        let centeredX = min(max(usable.minX, absolute.midX - size.width / 2), usable.maxX - size.width)
-        let centeredY = min(max(usable.minY, absolute.midY - size.height / 2), usable.maxY - size.height)
-        let candidates = [
-            CGPoint(x: centeredX, y: absolute.minY - size.height - 8),
-            CGPoint(x: centeredX, y: absolute.maxY + 8),
-            CGPoint(x: absolute.maxX + 8, y: centeredY),
-            CGPoint(x: absolute.minX - size.width - 8, y: centeredY)
-        ]
-        let origin = candidates.first { usable.contains(CGRect(origin: $0, size: size)) }
-            ?? CGPoint(x: usable.maxX - size.width, y: usable.minY)
-        panel.setFrameOrigin(origin)
+        panel.contentView = makeControls(size: toolbarFrame.size)
+        previewWindow.ignoresMouseEvents = true
+        let previewCard = Self.card(size: previewFrame.size)
+        preview.frame = previewCard.bounds.insetBy(dx: 6, dy: 6)
+        preview.imageScaling = .scaleProportionallyUpOrDown
+        preview.setAccessibilityLabel("滚动截图预览")
+        previewCard.addSubview(preview)
+        previewWindow.contentView = previewCard
     }
 
     func start() {
         outline.orderFrontRegardless()
+        previewWindow.orderFrontRegardless()
         panel.orderFrontRegardless()
+        startSampling()
+    }
+
+    func dismiss() {
+        completion = nil
+        sampling?.cancel()
+        sampling = nil
+        panel.orderOut(nil)
+        previewWindow.orderOut(nil)
+        outline.orderOut(nil)
+    }
+
+    private func makeControls(size: CGSize) -> NSView {
+        let card = Self.card(size: size)
+        let back = ToolbarButton()
+        let buttons: [(ToolbarButton, ToolbarIcon, String, Selector)] = [
+            (vertical, .scrollCapture, "纵向滚动", #selector(changeDirection(_:))),
+            (horizontal, .scrollHorizontal, "横向滚动", #selector(changeDirection(_:))),
+            (back, .back, "返回选区", #selector(goBack)),
+            (finish, .complete, "确认并复制截图", #selector(confirm))
+        ]
+        for (button, icon, label, action) in buttons {
+            button.configure(image: icon.image, label: label, target: self, action: action, width: 31)
+        }
+        updateDirectionButtons()
+        back.contentTintColor = .systemRed
+        finish.contentTintColor = .systemGreen
+        finish.isEnabled = false
+        let controls = NSStackView(views: [vertical, horizontal, back, finish])
+        controls.spacing = 6
+        status.font = .systemFont(ofSize: 11)
+        status.textColor = NSColor.white.withAlphaComponent(0.83)
+        status.lineBreakMode = .byTruncatingTail
+        status.frame = CGRect(x: 12, y: 7, width: size.width - 24, height: 16)
+        controls.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(controls)
+        card.addSubview(status)
+        NSLayoutConstraint.activate([
+            controls.centerXAnchor.constraint(equalTo: card.centerXAnchor),
+            controls.topAnchor.constraint(equalTo: card.topAnchor, constant: 5)
+        ])
+        return card
+    }
+
+    private static func card(size: CGSize) -> NSView {
+        let view = NSView(frame: CGRect(origin: .zero, size: size))
+        view.appearance = NSAppearance(named: .darkAqua)
+        view.wantsLayer = true
+        view.layer?.cornerRadius = 10
+        view.layer?.backgroundColor = NSColor(srgbRed: 0.057, green: 0.066, blue: 0.084, alpha: 0.96).cgColor
+        view.layer?.borderColor = NSColor.white.withAlphaComponent(0.15).cgColor
+        view.layer?.borderWidth = 0.65
+        return view
+    }
+
+    private static func toolbarFrame(beside selection: CGRect, in usable: CGRect) -> CGRect {
+        let size = CGSize(width: 222, height: 57)
+        let x = min(max(usable.minX, selection.midX - size.width / 2), usable.maxX - size.width)
+        let y = min(max(usable.minY, selection.midY - size.height / 2), usable.maxY - size.height)
+        let candidates = [CGPoint(x: x, y: selection.minY - size.height - 8),
+                          CGPoint(x: x, y: selection.maxY + 8),
+                          CGPoint(x: selection.maxX + 8, y: y),
+                          CGPoint(x: selection.minX - size.width - 8, y: y)]
+        return candidates.map { CGRect(origin: $0, size: size) }.first(where: usable.contains)
+            ?? CGRect(x: x, y: usable.minY, width: size.width, height: size.height)
+    }
+
+    private static func previewFrame(beside selection: CGRect, avoiding toolbar: CGRect, in usable: CGRect) -> CGRect {
+        let size = CGSize(width: min(138, usable.width), height: min(160, usable.height))
+        let gap: CGFloat = 6
+        let bottom = min(max(selection.minY, usable.minY), usable.maxY - size.height)
+        let left = min(max(selection.minX, usable.minX), usable.maxX - size.width)
+        let right = min(max(selection.maxX - size.width, usable.minX), usable.maxX - size.width)
+        let below = selection.minY - size.height - gap
+        let above = selection.maxY + gap
+        let candidates = [
+            CGPoint(x: selection.maxX + gap, y: bottom),
+            CGPoint(x: selection.minX - size.width - gap, y: bottom),
+            CGPoint(x: right, y: below), CGPoint(x: left, y: below),
+            CGPoint(x: right, y: above), CGPoint(x: left, y: above),
+            CGPoint(x: right, y: bottom), CGPoint(x: left, y: bottom),
+            CGPoint(x: right, y: min(toolbar.maxY + gap, usable.maxY - size.height)),
+            CGPoint(x: left, y: min(toolbar.maxY + gap, usable.maxY - size.height))
+        ]
+        return candidates.map { CGRect(origin: $0, size: size) }
+            .first { usable.contains($0) && !$0.intersects(toolbar) }
+            ?? CGRect(x: right, y: bottom, width: size.width, height: size.height)
+    }
+
+    @objc private func changeDirection(_ sender: ToolbarButton) {
+        let next: ScrollStitcher.Axis = sender === vertical ? .vertical : .horizontal
+        guard !finishing, axis != next else { return }
+        axis = next
+        updateDirectionButtons()
+        stitcher = nil
+        finish.isEnabled = false
+        preview.image = nil
+        status.stringValue = "已切换方向，从当前画面重新开始"
+        startSampling()
+    }
+
+    private var scrollHint: String { axis == .vertical ? "在选区内上下慢滚" : "在选区内左右慢滚" }
+
+    private func updateDirectionButtons() {
+        vertical.isHighlightedTool = axis == .vertical
+        horizontal.isHighlightedTool = axis == .horizontal
+        vertical.setAccessibilityValue(axis == .vertical ? "已选中" : "")
+        horizontal.setAccessibilityValue(axis == .horizontal ? "已选中" : "")
+    }
+
+    private func captureFrame() async throws -> CGImage {
+        if let liveSource { return try await liveSource.image(region: region) }
+        let filtered = try await source.excludingScrollWindows([outline.windowNumber, panel.windowNumber, previewWindow.windowNumber])
+        try Task.checkCancellation()
+        liveSource = filtered
+        return try await filtered.image(region: region)
+    }
+
+    private func startSampling() {
+        let previous = sampling
+        previous?.cancel()
         sampling = Task { [weak self] in
+            await previous?.value
+            // Let the previous overlay disappear and the underlying application regain focus.
             while !Task.isCancelled {
                 do {
                     try await Task.sleep(for: .milliseconds(180))
                     guard let self else { return }
-                    let frame = try await self.source.image(region: self.region)
+                    let frame = try await self.captureFrame()
                     guard !Task.isCancelled else { return }
-                    switch self.stitcher.append(frame) {
-                    case .appended: self.status.stringValue = "已拼接 \(self.stitcher.height) 像素，可继续向下滚动"
-                    case .unchanged: break
-                    case .unmatched: self.status.stringValue = "未找到重叠，请返回一点再向下慢滚"
-                    case .full:
-                        self.status.stringValue = "已达到长度上限，点击完成"
-                        return
-                    }
+                    self.consume(frame)
                 } catch is CancellationError {
                     return
                 } catch {
                     guard !Task.isCancelled else { return }
-                    self?.status.stringValue = "读取画面失败，可点击完成保留已拼接内容"
-                    return
+                    self?.status.stringValue = "暂时无法读取选区，正在重试…"
                 }
             }
         }
     }
 
-    @objc private func finishCapture() {
-        guard !finishing else { return }
-        finishing = true
-        sampling?.cancel()
-        status.stringValue = "正在生成长图…"
-        sampling = Task { [weak self] in
-            guard let self else { return }
-            // Include the last position even when Finish is clicked between samples.
-            let lastFrame = try? await self.source.image(region: self.region)
-            guard !Task.isCancelled else { return }
-            if let lastFrame { _ = self.stitcher.append(lastFrame) }
-            self.stop(with: self.stitcher.image())
+    private func consume(_ frame: CGImage) {
+        guard stitcher != nil else {
+            stitcher = ScrollStitcher(first: frame, axis: axis)
+            if stitcher != nil {
+                finish.isEnabled = true
+                updatePreview()
+            } else {
+                status.stringValue = "无法读取选区，正在重试…"
+            }
+            return
+        }
+        switch stitcher?.append(frame) {
+        case .appended: updatePreview()
+        case .unmatched: status.stringValue = "未找到重叠，往回滚一点再继续"
+        case .full: status.stringValue = "已达到尺寸上限，可以确认"
+        case .unchanged: showProgress()
+        case nil: break
         }
     }
-    @objc private func cancelCapture() { stop(with: nil) }
-    func windowWillClose(_ notification: Notification) { stop(with: nil) }
 
-    private func stop(with image: CGImage?) {
-        guard let callback = completion else { return }
-        completion = nil
-        sampling?.cancel()
-        sampling = nil
-        panel.orderOut(nil)
-        outline.orderOut(nil)
-        callback(image)
+    private func showProgress() {
+        guard let stitcher else { return }
+        status.stringValue = "\(stitcher.width) × \(stitcher.height) px  ·  \(scrollHint)"
     }
+
+    private func updatePreview() {
+        guard let stitcher else { return }
+        showProgress()
+        let scale = source.screen.backingScaleFactor
+        guard let image = stitcher.preview(maxWidth: Int(preview.bounds.width * scale),
+                                           maxHeight: Int(preview.bounds.height * scale)) else { return }
+        preview.image = NSImage(cgImage: image, size: CGSize(width: CGFloat(image.width) / scale,
+                                                            height: CGFloat(image.height) / scale))
+    }
+
+    @objc private func confirm() {
+        guard !finishing, stitcher != nil else { return }
+        finishing = true
+        finish.isEnabled = false
+        status.stringValue = "正在生成长图…"
+        let previous = sampling
+        previous?.cancel()
+        sampling = Task { [weak self] in
+            await previous?.value
+            guard !Task.isCancelled, let self else { return }
+            // Include the last position if the user confirmed between samples.
+            let lastFrame = try? await self.captureFrame()
+            guard !Task.isCancelled else { return }
+            if let lastFrame { _ = self.stitcher?.append(lastFrame) }
+            guard let image = self.stitcher?.image(),
+                  let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
+                  copyPNGToClipboard(data) else {
+                self.finishing = false
+                self.finish.isEnabled = true
+                self.status.stringValue = "复制失败，可以再次确认"
+                return
+            }
+            self.stop(confirmed: true)
+        }
+    }
+
+    @objc private func goBack() { stop(confirmed: false) }
+
+    private func stop(confirmed: Bool) {
+        let callback = completion
+        dismiss()
+        callback?(confirmed)
+    }
+}
+
+private final class ScrollCapturePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
 }

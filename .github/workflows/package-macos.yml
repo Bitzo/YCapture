@@ -56,22 +56,13 @@ jobs:
           printf 'identity=%s\n' "$identity" >> "$GITHUB_OUTPUT"
           printf 'keychain=%s\n' "$keychain" >> "$GITHUB_OUTPUT"
 
-      - name: Build YCapture
+      - name: Build YCapture and package disk image
+        id: dmg
         env:
           SIGN_IDENTITY: ${{ steps.sign.outputs.identity }}
           SIGN_KEYCHAIN: ${{ steps.sign.outputs.keychain }}
+          YCAPTURE_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
-          ./Scripts/build-app.sh
-          codesign --verify --strict dist/YCapture.app
-
-      - name: Package disk image
-        id: dmg
-        run: |
-          version="$(plutil -extract CFBundleShortVersionString raw dist/YCapture.app/Contents/Info.plist)"
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match app version $version."
-              exit 1
-          fi
           app_disk="$(./Scripts/package-dmg.sh)"
           printf 'path=%s\n' "$app_disk" >> "$GITHUB_OUTPUT"
 

@@ -233,44 +233,16 @@ private struct SettingsView: View {
     private var tools: some View {
         ScrollView {
             VStack(spacing: 0) {
-                let allTools = DrawingTool.allCases
-                ForEach(Array(allTools.enumerated()), id: \.element) { index, tool in
-                    HStack(spacing: 12) {
-                        Image(nsImage: tool.toolbarImage)
-                            .renderingMode(.template)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 16, height: 16)
-                            .foregroundStyle(.primary)
-                            .frame(width: 28, height: 28)
-                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(tool.label)
-                                .font(.system(size: 13, weight: .medium))
-                            Text(tool.summary)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer(minLength: 12)
-
-                        Text(tool.shortcut.uppercased())
-                            .font(.system(.callout, design: .monospaced).weight(.medium))
-                            .foregroundStyle(.primary)
-                            .padding(.horizontal, 6)
-                            .frame(minWidth: 24, minHeight: 22)
-                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 5)
-                                    .stroke(Color.primary.opacity(0.12), lineWidth: 0.5)
-                            )
-                    }
-                    .padding(.vertical, 8)
-                    if index < allTools.count - 1 {
-                        Divider().padding(.leading, 40)
-                    }
+                ForEach(DrawingTool.allCases, id: \.self) { tool in
+                    toolRow(image: tool.toolbarImage, name: tool.label, summary: tool.summary,
+                            shortcut: tool.shortcut.uppercased())
+                    Divider().padding(.leading, 40)
                 }
+                toolRow(image: ToolbarIcon.scrollCapture.image, name: "滚动截图",
+                        summary: "纵向或横向滚动，将选区内的画面拼接成长图")
+                Divider().padding(.leading, 40)
+                toolRow(image: ToolbarIcon.airDrop.image, name: "隔空投送",
+                        summary: "将截图发送给附近的 Apple 设备")
 
                 Text("标注时按 V 或再次点击当前工具退出绘制 · ⌘Z 撤销 · ⇧⌘Z 重做")
                     .font(.caption)
@@ -283,6 +255,43 @@ private struct SettingsView: View {
         }
     }
 
+    private func toolRow(image: NSImage, name: String, summary: String, shortcut: String? = nil) -> some View {
+        HStack(spacing: 12) {
+            Image(nsImage: image)
+                .renderingMode(.template)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 16, height: 16)
+                .foregroundStyle(.primary)
+                .frame(width: 28, height: 28)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(.system(size: 13, weight: .medium))
+                Text(summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 12)
+
+            if let shortcut {
+                Text(shortcut)
+                    .font(.system(.callout, design: .monospaced).weight(.medium))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 6)
+                    .frame(minWidth: 24, minHeight: 22)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5)
+                            .stroke(Color.primary.opacity(0.12), lineWidth: 0.5)
+                    )
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
     private var about: some View {
         VStack(spacing: 8) {
             Image(nsImage: AppInfo.logo)
@@ -292,7 +301,7 @@ private struct SettingsView: View {
                 .accessibilityHidden(true)
             Text(AppInfo.name)
                 .font(.system(size: 24, weight: .semibold))
-            Text("版本 \(AppInfo.version)")
+            Text(AppInfo.versionLabel)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
             Text("macOS 截图与标注")

@@ -4,6 +4,16 @@ import SwiftUI
 struct CaptureOverlay {
     let window: CaptureWindow
     let region: CGRect
+    let source: CaptureSource?
+    let desktopApp: NSRunningApplication?
+
+    init(window: CaptureWindow, region: CGRect, source: CaptureSource? = nil,
+         desktopApp: NSRunningApplication? = nil) {
+        self.window = window
+        self.region = region
+        self.source = source
+        self.desktopApp = desktopApp
+    }
 }
 
 struct PinSnapshot {
@@ -22,6 +32,7 @@ final class ScreenshotEditor: NSWindowController {
     var onClose: (() -> Void)?
     private let overlay: CaptureOverlay?
     private var cropFrame: CropFrameView?
+    private var scrollCapture: ScrollCapture?
     private var pinnedRegion: CGRect?
     private let options = NSStackView()
     private weak var primarySlider: StyleSlider?
@@ -84,6 +95,7 @@ final class ScreenshotEditor: NSWindowController {
         let region = CGRect(x: overlay.region.minX, y: bounds.height - overlay.region.maxY,
                             width: overlay.region.width, height: overlay.region.height)
         let background = EditorBackdrop(frame: bounds, image: desktop)
+        background.onMouseDown = { [weak canvas] in canvas?.finishCalloutEditing() == true }
         let viewport = NSView(frame: region)
         viewport.clipsToBounds = true
         viewport.addSubview(canvas)
@@ -141,23 +153,29 @@ final class ScreenshotEditor: NSWindowController {
         let primary = NSStackView()
         primary.spacing = 2
         primary.alignment = .centerY
-        let buttonCount = DrawingTool.allCases.count + 8
-        // Reserve space for group separators, inter-button gaps and the card's insets.
-        let buttonWidth = min(30, floor((available.width - CGFloat(buttonCount * 2 + 35)) / CGFloat(buttonCount)))
+        let canScrollCapture = overlay?.source != nil
+        let buttonCount = DrawingTool.allCases.count + 8 + (canScrollCapture ? 1 : 0)
+        let gaps = CGFloat(buttonCount - 1) * primary.spacing
+        let dividerSpace: CGFloat = canScrollCapture ? 1 + primary.spacing : 0
+        let buttonWidth = min(30, floor((available.width - gaps - dividerSpace - 14) / CGFloat(buttonCount)))
         for (index, tool) in DrawingTool.allCases.enumerated() {
-            if tool == .pen || tool == .mosaic { primary.addArrangedSubview(divider()) }
             let button = ToolbarButton()
             configure(button, image: tool.toolbarImage, label: "\(tool.label)  ·  \(tool.shortcut.uppercased())", action: #selector(selectTool(_:)), width: buttonWidth)
             button.tag = index
             primary.addArrangedSubview(button)
             toolButtons.append(button)
         }
-        primary.addArrangedSubview(divider())
+        if canScrollCapture {
+            let button = ToolbarButton()
+            configure(button, icon: .scrollCapture, label: "滚动截图",
+                      action: #selector(beginScrollCapture), width: buttonWidth)
+            primary.addArrangedSubview(button)
+            primary.addArrangedSubview(divider())
+        }
         configure(undoButton, icon: .undo, label: "撤销（⌘Z）", action: #selector(undo), width: buttonWidth)
         configure(redoButton, icon: .redo, label: "重做（⇧⌘Z）", action: #selector(redo), width: buttonWidth)
         primary.addArrangedSubview(undoButton)
         primary.addArrangedSubview(redoButton)
-        primary.addArrangedSubview(divider())
         let actions: [(ToolbarIcon, String, Selector)] = [
             (.copy, "复制", #selector(copyImage)),
             (.save, "保存 PNG", #selector(saveImage)),
@@ -236,18 +254,7 @@ final class ScreenshotEditor: NSWindowController {
     }
 
     private func configure(_ button: ToolbarButton, image: NSImage?, label: String, action: Selector, width: CGFloat) {
-        button.image = image
-        button.title = image == nil ? label : ""
-        button.toolTip = label
-        button.setAccessibilityLabel(label)
-        button.isBordered = false
-        button.target = self
-        button.action = action
-        button.imagePosition = .imageOnly
-        button.contentTintColor = .white
-        button.heightAnchor.constraint(equalToConstant: 29).isActive = true
-        button.widthAnchor.constraint(equalToConstant: width).isActive = true
-        button.wantsLayer = true
+        button.configure(image: image, label: label, target: self, action: action, width: width)
     }
 
     private func refreshOptions() {
@@ -295,9 +302,18 @@ final class ScreenshotEditor: NSWindowController {
                          selection: MosaicMode.allCases.firstIndex(of: style.mosaicMode),
                          label: "马赛克模式", action: #selector(changeMosaicMode(_:)))
         }
+        if tool.supportsCurves {
+            addIconGroup([.line, .curve], labels: ["直线", "曲线 · 拖动中间控制点调整弧度"],
+                         selection: style.lineBend == 0 ? 0 : 1,
+                         label: "线形", action: #selector(changeLineShape(_:)))
+        }
         if let label = tool.sizeLabel {
             let caption = tool == .mosaic && style.mosaicMode == .blurred ? "模糊强度" : label
             addSlider(caption, value: style.size, range: tool.sizeRange, action: #selector(changeSize(_:)))
+        }
+        if tool == .rectangle {
+            addSlider("圆角", value: style.cornerRadius, range: ToolStyle.cornerRadiusRange,
+                      action: #selector(changeCornerRadius(_:)))
         }
         if tool.usesOpacity {
             addSlider(tool == .focus ? "遮罩浓度" : "不透明度", value: style.opacity, range: 10...85,
@@ -305,7 +321,7 @@ final class ScreenshotEditor: NSWindowController {
         }
         if tool == .callout {
             options.addArrangedSubview(divider())
-            addIconGroup([.markerDot, .markerRing, .markerDiamond], labels: CalloutMarker.allCases.map(\.label),
+            addIconGroup([.markerDot, .markerRing, .markerDiamond, .markerCounter], labels: CalloutMarker.allCases.map(\.label),
                          selection: CalloutMarker.allCases.firstIndex(of: style.marker),
                          label: "备注点样式", action: #selector(changeMarker(_:)))
             markerSwatch.color = style.markerColor
@@ -353,6 +369,14 @@ final class ScreenshotEditor: NSWindowController {
         let mode = MosaicMode.allCases[sender.selectedSegment]
         canvas.changeStyle { $0.mosaicMode = mode }
         refreshOptions()
+    }
+
+    @objc private func changeLineShape(_ sender: NSSegmentedControl) {
+        let isCurve = sender.selectedSegment == 1
+        guard let style = canvas.activeStyle, isCurve != (style.lineBend != 0) else { return }
+        canvas.changeStyle { $0.lineBend = isCurve ? ToolStyle.defaultLineBend : 0 }
+        refreshOptions()
+        window?.makeFirstResponder(canvas)
     }
 
     private func configureColorSwatch(_ swatch: ToolbarColorSwatch, label: String, onChange: @escaping (NSColor) -> Void) {
@@ -427,6 +451,11 @@ final class ScreenshotEditor: NSWindowController {
         sender.refreshValue()
     }
 
+    @objc private func changeCornerRadius(_ sender: StyleSlider) {
+        canvas.changeStyle { $0.cornerRadius = sender.doubleValue.rounded() }
+        sender.refreshValue()
+    }
+
     @objc private func changeOpacity(_ sender: StyleSlider) {
         canvas.changeStyle { $0.opacity = sender.doubleValue.rounded() }
         sender.refreshValue()
@@ -447,6 +476,28 @@ final class ScreenshotEditor: NSWindowController {
     @objc private func redo() { canvas.redo() }
     @objc private func closeEditor() { close() }
 
+    @objc private func beginScrollCapture() {
+        guard scrollCapture == nil, let overlay, let source = overlay.source, let cropFrame else { return }
+        let crop = cropFrame.region.integral.intersection(cropFrame.bounds)
+        let region = CGRect(x: crop.minX, y: cropFrame.bounds.height - crop.maxY,
+                            width: crop.width, height: crop.height)
+        let session = ScrollCapture(source: source, region: region) { [weak self] confirmed in
+            guard let self else { return }
+            self.scrollCapture = nil
+            if confirmed {
+                self.close()
+            } else {
+                NSApp.activate(ignoringOtherApps: true)
+                self.showWindow(nil)
+            }
+        }
+        scrollCapture = session
+        colorPicker.closeAll()
+        window?.orderOut(nil)
+        overlay.desktopApp?.activate()
+        session.start()
+    }
+
     private func png() -> Data? {
         guard let image = canvas.output(crop: cropFrame?.region) else { return nil }
         return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
@@ -454,9 +505,7 @@ final class ScreenshotEditor: NSWindowController {
 
     @objc private func copyImage() {
         guard let data = png() else { showFailure("无法生成图片"); return }
-        let clipboard = NSPasteboard.general
-        clipboard.clearContents()
-        if clipboard.setData(data, forType: .png) { close() }
+        if copyPNGToClipboard(data) { close() }
         else { showFailure("复制失败") }
     }
 
@@ -536,9 +585,17 @@ final class ScreenshotEditor: NSWindowController {
     }
 
     override func close() {
+        scrollCapture?.dismiss()
+        scrollCapture = nil
         colorPicker.closeAll()
         super.close()
     }
+}
+
+@MainActor func copyPNGToClipboard(_ data: Data) -> Bool {
+    let clipboard = NSPasteboard.general
+    clipboard.clearContents()
+    return clipboard.setData(data, forType: .png)
 }
 
 private struct ToolbarCard {
@@ -593,14 +650,35 @@ private final class FloatingToolbar {
     }
 }
 
-private final class ToolbarButton: NSButton {
+final class ToolbarButton: NSButton {
     private var tracking: NSTrackingArea?
     private var isHovered = false
     var isHighlightedTool = false { didSet { refreshAppearance() } }
 
+    func configure(image: NSImage?, label: String, target: AnyObject, action: Selector, width: CGFloat) {
+        self.image = image
+        title = image == nil ? label : ""
+        toolTip = label
+        setAccessibilityLabel(label)
+        isBordered = false
+        self.target = target
+        self.action = action
+        imagePosition = .imageOnly
+        contentTintColor = .white
+        heightAnchor.constraint(equalToConstant: 29).isActive = true
+        widthAnchor.constraint(equalToConstant: width).isActive = true
+        wantsLayer = true
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        window?.styleMask.contains(.nonactivatingPanel) == true || super.acceptsFirstMouse(for: event)
+    }
+
     override func updateTrackingAreas() {
         if let tracking { removeTrackingArea(tracking) }
-        let updated = NSTrackingArea(rect: .zero, options: [.activeInActiveApp, .mouseEnteredAndExited, .inVisibleRect],
+        let activation: NSTrackingArea.Options = window?.styleMask.contains(.nonactivatingPanel) == true
+            ? .activeAlways : .activeInActiveApp
+        let updated = NSTrackingArea(rect: .zero, options: [activation, .mouseEnteredAndExited, .inVisibleRect],
                                      owner: self, userInfo: nil)
         addTrackingArea(updated)
         tracking = updated
@@ -951,6 +1029,7 @@ private final class StyleSlider: NSSlider {
 
 private final class EditorBackdrop: NSView {
     private let image: NSImage?
+    var onMouseDown: (() -> Bool)?
 
     init(frame: CGRect, image: CGImage?) {
         self.image = image.map { NSImage(cgImage: $0, size: frame.size) }
@@ -958,6 +1037,10 @@ private final class EditorBackdrop: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func mouseDown(with event: NSEvent) {
+        if onMouseDown?() != true { super.mouseDown(with: event) }
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         if let image { image.draw(in: bounds) }
