@@ -24,8 +24,10 @@ import ScreenCaptureKit
         let settings = menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(.separator())
-        let version = menu.addItem(withTitle: "版本 \(AppInfo.version)", action: nil, keyEquivalent: "")
-        version.isEnabled = false
+        let support = menu.addItem(withTitle: "支持与反馈", action: #selector(openSupport), keyEquivalent: "")
+        support.target = self
+        let version = menu.addItem(withTitle: "版本 \(AppInfo.version)", action: #selector(openReleases), keyEquivalent: "")
+        version.target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
@@ -108,6 +110,14 @@ import ScreenCaptureKit
         settingsWindow = controller
         NSApp.activate(ignoringOtherApps: true)
         controller.showWindow(nil)
+    }
+
+    @objc private func openSupport() {
+        NSWorkspace.shared.open(AppInfo.repositoryURL)
+    }
+
+    @objc private func openReleases() {
+        NSWorkspace.shared.open(AppInfo.releasesURL)
     }
 
     @objc private func regionCapture() {

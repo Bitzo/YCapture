@@ -4,6 +4,8 @@ import Carbon.HIToolbox
 enum AppInfo {
     static let name = "YCapture"
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1"
+    static let repositoryURL = URL(string: "https://github.com/Bitzo/YCapture")!
+    static let releasesURL = URL(string: "https://github.com/Bitzo/YCapture/releases")!
 
     static var logo: NSImage {
         if let url = Bundle.main.url(forResource: "YCapture", withExtension: "icns"), let image = NSImage(contentsOf: url) {

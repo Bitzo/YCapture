@@ -10,7 +10,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     init(updateShortcut: @escaping (CaptureShortcut) -> Bool) {
         model = SettingsModel(updateShortcut: updateShortcut)
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 335),
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 385),
                               styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "YCapture 设置"
         window.isReleasedWhenClosed = false
@@ -115,7 +115,7 @@ private final class SettingsModel: ObservableObject {
     }
 }
 
-private enum SettingsPage { case general, about }
+private enum SettingsPage { case general, tools, about }
 
 private struct SettingsView: View {
     @ObservedObject var model: SettingsModel
@@ -124,23 +124,25 @@ private struct SettingsView: View {
         VStack(spacing: 0) {
             Picker("设置页面", selection: $model.page) {
                 Label("通用", systemImage: "gearshape").tag(SettingsPage.general)
+                Label("工具", systemImage: "wrench.and.screwdriver").tag(SettingsPage.tools)
                 Label("关于", systemImage: "info.circle").tag(SettingsPage.about)
             }
             .labelsHidden()
             .pickerStyle(.segmented)
-            .frame(width: 220)
+            .frame(width: 300)
             .padding(.vertical, 14)
             Divider()
 
             Group {
                 switch model.page {
                 case .general: general
+                case .tools: tools
                 case .about: about
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 560, height: 330)
+        .frame(width: 560, height: 380)
         .background(Color(nsColor: .windowBackgroundColor))
         .tint(Color(nsColor: .yuCapAccent))
         .onChange(of: model.page) { _, _ in model.stopRecording() }
@@ -205,6 +207,59 @@ private struct SettingsView: View {
         .padding(24)
     }
 
+    private var tools: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                let allTools = DrawingTool.allCases
+                ForEach(Array(allTools.enumerated()), id: \.element) { index, tool in
+                    HStack(spacing: 12) {
+                        Image(nsImage: tool.toolbarImage)
+                            .renderingMode(.template)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 16, height: 16)
+                            .foregroundStyle(.primary)
+                            .frame(width: 28, height: 28)
+                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tool.label)
+                                .font(.system(size: 13, weight: .medium))
+                            Text(tool.summary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer(minLength: 12)
+
+                        Text(tool.shortcut.uppercased())
+                            .font(.system(.callout, design: .monospaced).weight(.medium))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 6)
+                            .frame(minWidth: 24, minHeight: 22)
+                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 5)
+                                    .stroke(Color.primary.opacity(0.12), lineWidth: 0.5)
+                            )
+                    }
+                    .padding(.vertical, 8)
+                    if index < allTools.count - 1 {
+                        Divider().padding(.leading, 40)
+                    }
+                }
+
+                Text("标注时按 V 或再次点击当前工具退出绘制 · ⌘Z 撤销 · ⇧⌘Z 重做")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 12)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 14)
+        }
+    }
+
     private var about: some View {
         VStack(spacing: 8) {
             Image(nsImage: AppInfo.logo)
@@ -221,6 +276,10 @@ private struct SettingsView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(.top, 3)
+            Link(destination: AppInfo.repositoryURL) {
+                Label("支持与反馈", systemImage: "arrow.up.right.square")
+            }
+            .padding(.top, 8)
         }
     }
 }

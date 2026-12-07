@@ -5,12 +5,12 @@ cd "$(dirname "$0")/.."
 app="$PWD/dist/YCapture.app"
 mkdir -p .build/manifest-modules "$app/Contents/MacOS" "$app/Contents/Resources"
 swiftc -module-cache-path "$PWD/.build/manifest-modules" \
-  Sources/YuCap/BrandMark.swift Scripts/draw-app-icon.swift -o .build/draw-app-icon
+  Sources/YCapture/BrandMark.swift Scripts/draw-app-icon.swift -o .build/draw-app-icon
 .build/draw-app-icon "$PWD/.build/YCapture.iconset" "$app/Contents/Resources/YCapture.icns"
 swiftc -O -parse-as-library -module-name YCapture \
   -module-cache-path "$PWD/.build/manifest-modules" \
   -target "$(uname -m)-apple-macosx14.0" \
-  Sources/YuCap/*.swift -o "$app/Contents/MacOS/YCapture"
+  Sources/YCapture/*.swift -o "$app/Contents/MacOS/YCapture"
 
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

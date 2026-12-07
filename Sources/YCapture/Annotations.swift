@@ -35,6 +35,22 @@ enum DrawingTool: String, CaseIterable {
         case .focus: "聚焦"
         }
     }
+
+    var summary: String {
+        switch self {
+        case .rectangle: "绘制矩形框，按住 Shift 可约束为正方形"
+        case .ellipse: "绘制圆形或椭圆，按住 Shift 可约束为正圆"
+        case .line: "绘制直线，用于连接或指向目标区域"
+        case .arrow: "绘制带箭头的直线，突出指示重点位置"
+        case .pen: "自由手绘线条，可调节颜色与粗细"
+        case .highlight: "半透明荧光标记，可调节颜色、粗细与不透明度"
+        case .text: "添加文字说明，支持纯文字、实底与边框样式"
+        case .number: "放置自动递增的序号圆点，删除后自动补号"
+        case .callout: "带指引线的文字备注，可自定义标记点与文字样式"
+        case .mosaic: "遮盖敏感信息，支持像素块与高斯模糊模式"
+        case .focus: "高亮突出选定区域并压暗周围画面"
+        }
+    }
 }
 
 struct Annotation: Equatable {
