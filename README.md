@@ -2,18 +2,20 @@
   <img src="docs/assets/ycapture-icon.png" width="112" height="112" alt="YCapture 应用图标">
   <h1>YCapture</h1>
   <p>macOS 菜单栏截图工具，支持区域截图、滚动长截图、标注和桌面钉图。</p>
-  <p>macOS 14 或更高版本 · 默认截图快捷键 <kbd>⌥⇧⌘2</kbd></p>
+  <p>搭载 Apple 芯片的 Mac · macOS 14 或更高版本 · 默认截图快捷键 <kbd>⌥⇧⌘2</kbd></p>
   <p>
-    <a href="https://github.com/Bitzo/YCapture/releases"><strong>下载 DMG</strong></a> ·
+    <a href="https://github.com/Bitzo/YCapture/releases"><strong>下载</strong></a> ·
     <a href="#快速开始">快速开始</a> ·
     <a href="CHANGELOG.md">更新日志</a> ·
     <a href="https://github.com/Bitzo/YCapture/issues">问题反馈</a>
   </p>
 </div>
 
+![YCapture 区域截图界面，显示选区尺寸、宽高比及标注工具栏](docs/assets/ycapture-preview.png)
+
 ## 快速开始
 
-1. 在 [GitHub Releases](https://github.com/Bitzo/YCapture/releases) 的 Assets 下下载适合你 Mac 的 `.dmg`。文件名中的 `arm64` 对应 Apple 芯片，`x86_64` 对应 Intel 芯片。可在苹果菜单的「关于本机」查看芯片或处理器。
+1. 在 [GitHub Releases](https://github.com/Bitzo/YCapture/releases) 的 Assets 下下载 `.dmg` 安装包。
 2. 打开 DMG，将 `YCapture.app` 拖入「应用程序」，再从「应用程序」打开。启动后可在屏幕顶部的菜单栏找到 YCapture 图标。
 3. 按 `⌥⇧⌘2` 或选择菜单栏 →「截图」。首次使用时，在「系统设置 → 隐私与安全性」中为 YCapture 开启屏幕录制权限（部分版本显示为「录屏与系统录音」），然后退出并重新打开应用。[Apple 录屏权限说明](https://support.apple.com/zh-cn/guide/mac-help/mchl592e5686/mac)
 4. 拖动框选区域，松开鼠标即可标注。点击「完成」会将截图复制到剪贴板，随后可在聊天或文档中粘贴。
