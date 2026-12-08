@@ -56,20 +56,29 @@ jobs:
           printf 'identity=%s\n' "$identity" >> "$GITHUB_OUTPUT"
           printf 'keychain=%s\n' "$keychain" >> "$GITHUB_OUTPUT"
 
-      - name: Build YCapture and package disk image
+      - name: Build YCapture and package disk images
         id: dmg
         env:
           SIGN_IDENTITY: ${{ steps.sign.outputs.identity }}
           SIGN_KEYCHAIN: ${{ steps.sign.outputs.keychain }}
           YCAPTURE_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
-          app_disk="$(./Scripts/package-dmg.sh)"
-          printf 'path=%s\n' "$app_disk" >> "$GITHUB_OUTPUT"
+          arm64_disk="$(YCAPTURE_ARCH=arm64 ./Scripts/package-dmg.sh)"
+          x86_64_disk="$(YCAPTURE_ARCH=x86_64 ./Scripts/package-dmg.sh)"
+          printf 'arm64_path=%s\n' "$arm64_disk" >> "$GITHUB_OUTPUT"
+          printf 'x86_64_path=%s\n' "$x86_64_disk" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: YCapture-macOS
-          path: ${{ steps.dmg.outputs.path }}
+          name: YCapture-macOS-arm64
+          path: ${{ steps.dmg.outputs.arm64_path }}
+          compression-level: 0
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: YCapture-macOS-x86_64
+          path: ${{ steps.dmg.outputs.x86_64_path }}
           compression-level: 0
           if-no-files-found: error
 
@@ -95,7 +104,8 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: YCapture-macOS
+          pattern: YCapture-macOS-*
+          merge-multiple: true
           path: release-assets
 
       - name: Create or update draft Release

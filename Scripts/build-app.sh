@@ -11,16 +11,25 @@ if [[ ! "$build_number" =~ ^[1-9][0-9]*(\.[0-9]+)?$ ]]; then
     printf 'Invalid YCapture build number: %s\n' "$build_number" >&2
     exit 1
 fi
+arch="${YCAPTURE_ARCH:-$(uname -m)}"
+case "$arch" in
+    arm64|x86_64) ;;
+    *)
+        printf 'Unsupported YCapture architecture: %s (expected arm64 or x86_64)\n' "$arch" >&2
+        exit 1
+        ;;
+esac
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/ycapture-build.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
-mkdir -p .build/manifest-modules "$app/Contents/MacOS" "$app/Contents/Resources"
+module_cache="$PWD/.build/manifest-modules-$arch"
+mkdir -p .build/manifest-modules "$module_cache" "$app/Contents/MacOS" "$app/Contents/Resources"
 swiftc -module-cache-path "$PWD/.build/manifest-modules" \
   Sources/YCapture/BrandMark.swift Scripts/draw-app-icon.swift -o "$work/draw-app-icon"
 "$work/draw-app-icon" "$work/YCapture.iconset" "$app/Contents/Resources/YCapture.icns"
 swiftc -O -parse-as-library -module-name YCapture \
-  -module-cache-path "$PWD/.build/manifest-modules" \
-  -target "$(uname -m)-apple-macosx14.0" \
+  -module-cache-path "$module_cache" \
+  -target "${arch}-apple-macosx14.0" \
   Sources/YCapture/*.swift -o "$app/Contents/MacOS/YCapture"
 
 cat > "$app/Contents/Info.plist" <<'PLIST'

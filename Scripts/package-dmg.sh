@@ -65,6 +65,10 @@ if [[ -n "${YCAPTURE_RELEASE_TAG:-}" && "$YCAPTURE_RELEASE_TAG" != "v$version" ]
     exit 1
 fi
 architecture="$(lipo -archs "$app/Contents/MacOS/YCapture")"
+if [[ -n "${YCAPTURE_ARCH:-}" && "$architecture" != "$YCAPTURE_ARCH" ]]; then
+    printf 'Built binary architecture %s does not match requested %s.\n' "$architecture" "$YCAPTURE_ARCH" >&2
+    exit 1
+fi
 filename="YCapture-${version}-build${build_number}-${architecture// /-}.dmg"
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     filename="YCapture-${version}-${architecture// /-}.dmg"

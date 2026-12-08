@@ -2,7 +2,7 @@
   <img src="docs/assets/ycapture-icon.png" width="112" height="112" alt="YCapture 应用图标">
   <h1>YCapture</h1>
   <p>macOS 菜单栏截图工具，支持区域截图、滚动长截图、标注和桌面钉图。</p>
-  <p>搭载 Apple 芯片的 Mac · macOS 14 或更高版本 · 默认截图快捷键 <kbd>⌥⇧⌘2</kbd></p>
+  <p>支持 Apple 芯片与 Intel Mac · macOS 14 或更高版本 · 默认截图快捷键 <kbd>⌥⇧⌘2</kbd></p>
   <p>
     <a href="https://github.com/Bitzo/YCapture/releases"><strong>下载</strong></a> ·
     <a href="#快速开始">快速开始</a> ·
@@ -15,7 +15,7 @@
 
 ## 快速开始
 
-1. 在 [GitHub Releases](https://github.com/Bitzo/YCapture/releases) 的 Assets 下下载 `.dmg` 安装包。
+1. 在 [GitHub Releases](https://github.com/Bitzo/YCapture/releases) 的 Assets 下按你的 Mac 架构下载对应的 `.dmg` 安装包（Apple 芯片选 `arm64`，Intel 芯片选 `x86_64`）。
 2. 打开 DMG，将 `YCapture.app` 拖入「应用程序」，再从「应用程序」打开。启动后可在屏幕顶部的菜单栏找到 YCapture 图标。
 3. 按 `⌥⇧⌘2` 或选择菜单栏 →「截图」。首次使用时，在「系统设置 → 隐私与安全性」中为 YCapture 开启屏幕录制权限（部分版本显示为「录屏与系统录音」），然后退出并重新打开应用。[Apple 录屏权限说明](https://support.apple.com/zh-cn/guide/mac-help/mchl592e5686/mac)
 4. 拖动框选区域，松开鼠标即可标注。点击「完成」会将截图复制到剪贴板，随后可在聊天或文档中粘贴。
@@ -102,7 +102,7 @@
 ./Scripts/package-dmg.sh --bump-build # 递增本地构建号并打包
 ```
 
-本地 DMG 文件名形如 `YCapture-<版本>-build<构建号>-<架构>.dmg`。清理旧安装包时，保留 `dist/.ycapture-build-number` 可继续编号。可通过 `SIGN_IDENTITY` 与 `SIGN_KEYCHAIN` 指定已导入钥匙串的签名身份。
+本地 DMG 文件名形如 `YCapture-<版本>-build<构建号>-<架构>.dmg`。清理旧安装包时，保留 `dist/.ycapture-build-number` 可继续编号。可通过 `YCAPTURE_ARCH=arm64` 或 `YCAPTURE_ARCH=x86_64` 指定目标架构（默认使用当前机器架构），通过 `SIGN_IDENTITY` 与 `SIGN_KEYCHAIN` 指定已导入钥匙串的签名身份。
 
 <details>
 <summary>开发与发布约定</summary>
@@ -110,7 +110,7 @@
 - 改动截图工具入口或名称时，同步检查标注工具栏、设置中的「工具」页和本 README。标注预览和导出应共用渲染逻辑。
 - 改动滚动截图时，运行 [`./Scripts/test-scroll.sh`](Scripts/test-scroll.sh)，验证纵向、横向及回滚重叠拼接。打包后检查 DMG 能否挂载、应用签名以及 `Info.plist` 中的版本与构建号。
 - 日常改动写入 [更新日志](CHANGELOG.md) 的「未发布」段落。发布时填写版本和日期，并更新 [构建脚本](Scripts/build-app.sh) 中的 `CFBundleShortVersionString` 和 [AppPreferences.swift](Sources/YCapture/AppPreferences.swift) 中的备用版本号。
-- 推送与正式版本一致的 `v<版本>` 标签后，[GitHub Actions](.github/workflows/package-macos.yml) 会根据工作流运行编号和重试次数生成构建号，打包并创建 Release 草稿。核对安装包和更新日志后，在 GitHub 发布草稿。
+- 推送与正式版本一致的 `v<版本>` 标签后，[GitHub Actions](.github/workflows/package-macos.yml) 会根据工作流运行编号和重试次数生成构建号，分别打包 `arm64` 和 `x86_64` 安装包并创建 Release 草稿。核对安装包和更新日志后，在 GitHub 发布草稿。
 - 仅替换同一版本的 GitHub Release 安装包时，用 `./Scripts/package-dmg.sh --bump-build` 生成更高构建号的签名包，并在 Release 说明中记录构建号和对应源码提交。已安装该版本的用户可手动下载覆盖。
 - README 图标取自 [应用图标生成脚本](Scripts/draw-app-icon.swift) 输出的 256 像素 PNG。应用图标更新时可同步替换。
 
