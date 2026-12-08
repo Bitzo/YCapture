@@ -2,6 +2,7 @@ import AppKit
 
 enum ToolbarIcon: String, CaseIterable {
     case rectangle, ellipse, line, arrow, pen, highlight, text, number, callout, mosaic, focus
+    case solidRectangle, borderedRectangle, solidEllipse, borderedEllipse
     case scrollCapture, scrollHorizontal, back, undo, redo, copy, save, airDrop, pin, close, complete, edit, delete
     case plainText, solidText, borderText, markerDot, markerRing, markerDiamond, markerCounter, blur, curve
 
@@ -34,10 +35,23 @@ enum ToolbarIcon: String, CaseIterable {
             }
             let p: (CGFloat, CGFloat) -> CGPoint = { CGPoint(x: $0, y: $1) }
             switch self {
-            case .rectangle:
+            case .rectangle, .solidRectangle, .borderedRectangle:
                 rect(2.5, 3.5, 13, 11, radius: 2.8)
-            case .ellipse:
+                if self == .solidRectangle {
+                    path.fill()
+                    path.removeAllPoints()
+                } else if self == .borderedRectangle {
+                    NSBezierPath(roundedRect: CGRect(x: 5.4, y: 6.2, width: 7.2, height: 5.6),
+                                 xRadius: 1.2, yRadius: 1.2).fill()
+                }
+            case .ellipse, .solidEllipse, .borderedEllipse:
                 circle(9, 9, 6.2)
+                if self == .solidEllipse {
+                    path.fill()
+                    path.removeAllPoints()
+                } else if self == .borderedEllipse {
+                    dot(9, 9, 3.3)
+                }
             case .line:
                 trace(p(3.5, 4), p(14.5, 14))
                 dot(3.5, 4, 1.15)
@@ -197,6 +211,16 @@ enum ToolbarIcon: String, CaseIterable {
         }
         image.isTemplate = true
         return image
+    }
+}
+
+extension ShapeMode {
+    func toolbarIcon(for tool: DrawingTool) -> ToolbarIcon {
+        switch self {
+        case .outline: tool == .ellipse ? .ellipse : .rectangle
+        case .solid: tool == .ellipse ? .solidEllipse : .solidRectangle
+        case .bordered: tool == .ellipse ? .borderedEllipse : .borderedRectangle
+        }
     }
 }
 

@@ -165,39 +165,70 @@ import ScreenCaptureKit
                     showError("找不到显示器", "确认显示器连接后，请重试。")
                     return
                 }
+                let windowTargets = source.windowTargets(in: content)
                 let image = try await source.image()
-                showSelection(image: image, source: source)
+                showSelection(image: image, source: source, windowTargets: windowTargets)
             } catch {
                 showError("截图失败", error.localizedDescription)
             }
         }
     }
 
-    private func showSelection(image: CGImage, source: CaptureSource) {
+    private func showSelection(image: CGImage, source: CaptureSource, windowTargets: [WindowCaptureTarget]) {
         let screen = source.screen
         let window = CaptureWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.setFrame(screen.frame, display: false)
         window.level = .screenSaver
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.isReleasedWhenClosed = false
+        window.acceptsMouseMovedEvents = true
         let desktopApp = NSWorkspace.shared.frontmostApplication
-        let view = SelectionView(frame: CGRect(origin: .zero, size: screen.frame.size), image: image) { [weak self, weak window] rect in
-            guard let self, let window else { return }
-            self.selection = nil
-            guard let rect else {
+        let view = SelectionView(frame: CGRect(origin: .zero, size: screen.frame.size),
+                                 image: image, windowTargets: windowTargets) { [weak self, weak window] result in
+            guard let self, let window, self.selection === window else { return }
+            switch result {
+            case .region(let rect):
+                guard !self.starting else { return }
+                self.selection = nil
+                let overlay = CaptureOverlay(window: window, region: rect, source: source, desktopApp: desktopApp)
+                self.openEditor(image: image, screen: screen, overlay: overlay)
+            case .window(let target):
+                guard !self.starting else { return }
+                let overlay = CaptureOverlay(window: window, region: target.region, desktopSnapshot: image)
+                self.captureWindow(target, on: screen, overlay: overlay)
+            case nil:
+                self.selection = nil
                 window.orderOut(nil)
                 desktopApp?.activate()
                 self.updater.presentPendingPromptIfReady()
-                return
             }
-            let overlay = CaptureOverlay(window: window, region: rect, source: source, desktopApp: desktopApp)
-            self.openEditor(image: image, screen: screen, overlay: overlay)
         }
         selection = window
         window.contentView = view
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(view)
+    }
+
+    private func captureWindow(_ target: WindowCaptureTarget, on screen: NSScreen, overlay: CaptureOverlay) {
+        starting = true
+        Task {
+            defer {
+                starting = false
+                updater.presentPendingPromptIfReady()
+            }
+            do {
+                let image = try await target.image()
+                guard selection === overlay.window else { return }
+                selection = nil
+                openEditor(image: image, screen: screen, overlay: overlay)
+            } catch {
+                guard selection === overlay.window else { return }
+                selection = nil
+                overlay.window.orderOut(nil)
+                showError("窗口截图失败", error.localizedDescription)
+            }
+        }
     }
 
     private func openEditor(image: CGImage, screen: NSScreen, overlay: CaptureOverlay? = nil,

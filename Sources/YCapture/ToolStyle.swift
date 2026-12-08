@@ -1,5 +1,17 @@
 import AppKit
 
+enum ShapeMode: String, CaseIterable {
+    case outline, solid, bordered
+
+    var label: String {
+        switch self {
+        case .outline: "默认"
+        case .solid: "实心"
+        case .bordered: "带边框"
+        }
+    }
+}
+
 enum TextDecoration: String, CaseIterable {
     case plain, solid, border
 
@@ -43,6 +55,8 @@ struct ToolStyle: Equatable {
 
     var color: NSColor
     var size: CGFloat
+    var shapeMode: ShapeMode
+    var shapeFillColor: NSColor
     var cornerRadius: CGFloat
     var lineBend: CGFloat
     var opacity: CGFloat
@@ -57,6 +71,8 @@ struct ToolStyle: Equatable {
         let defaultColor: NSColor = tool == .highlight ? .systemYellow : tool == .callout ? .white : .systemRed
         color = Self.readColor(saved["color"], fallback: defaultColor)
         size = Self.value(saved["size"], range: tool.sizeRange, fallback: tool.defaultSize)
+        shapeMode = ShapeMode(rawValue: saved["shapeMode"] as? String ?? "") ?? .outline
+        shapeFillColor = Self.readColor(saved["shapeFillColor"], fallback: .white)
         cornerRadius = Self.value(saved["cornerRadius"], range: Self.cornerRadiusRange, fallback: 0)
         lineBend = Self.value(saved["lineBend"], range: Self.lineBendRange, fallback: 0)
         opacity = Self.value(saved["opacity"], range: 10...85, fallback: tool == .focus ? 57 : 40)
@@ -73,7 +89,12 @@ struct ToolStyle: Equatable {
                                      "mosaicMode": mosaicMode.rawValue]
         if tool == .rectangle { values["cornerRadius"] = cornerRadius }
         if tool.supportsCurves { values["lineBend"] = lineBend }
-        for (key, value) in [("color", color), ("decorationColor", decorationColor), ("markerColor", markerColor)] {
+        var colors = [("color", color), ("decorationColor", decorationColor), ("markerColor", markerColor)]
+        if tool.supportsShapeMode {
+            values["shapeMode"] = shapeMode.rawValue
+            colors.append(("shapeFillColor", shapeFillColor))
+        }
+        for (key, value) in colors {
             if let rgb = value.usingColorSpace(.sRGB) {
                 values[key] = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
             }
@@ -99,6 +120,7 @@ extension DrawingTool {
     var usesColor: Bool { self != .mosaic && self != .focus }
     var usesOpacity: Bool { self == .highlight || self == .focus }
     var usesText: Bool { self == .text || self == .callout }
+    var supportsShapeMode: Bool { self == .rectangle || self == .ellipse }
     var supportsCurves: Bool { self == .line || self == .arrow }
 
     var sizeLabel: String? {

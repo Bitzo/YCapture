@@ -6,13 +6,15 @@ struct CaptureOverlay {
     let region: CGRect
     let source: CaptureSource?
     let desktopApp: NSRunningApplication?
+    let desktopSnapshot: CGImage?
 
     init(window: CaptureWindow, region: CGRect, source: CaptureSource? = nil,
-         desktopApp: NSRunningApplication? = nil) {
+         desktopApp: NSRunningApplication? = nil, desktopSnapshot: CGImage? = nil) {
         self.window = window
         self.region = region
         self.source = source
         self.desktopApp = desktopApp
+        self.desktopSnapshot = desktopSnapshot
     }
 }
 
@@ -33,12 +35,13 @@ final class ScreenshotEditor: NSWindowController {
     private let overlay: CaptureOverlay?
     private var cropFrame: CropFrameView?
     private var scrollCapture: ScrollCapture?
-    private var pinnedRegion: CGRect?
+    private var fixedRegion: CGRect?
     private let options = NSStackView()
     private weak var primarySlider: StyleSlider?
     private var floatingToolbar: FloatingToolbar?
     private let colorPicker = ToolbarColorPicker()
     private let colorSwatch = ToolbarColorSwatch()
+    private let shapeFillSwatch = ToolbarColorSwatch()
     private let decorationSwatch = ToolbarColorSwatch()
     private let markerSwatch = ToolbarColorSwatch()
     private var currentTool: DrawingTool? { canvas.selectedTool ?? canvas.tool }
@@ -50,13 +53,14 @@ final class ScreenshotEditor: NSWindowController {
         let backingScale = pinnedDocument?.backingScale ?? screen.backingScaleFactor
         let available = screen.visibleFrame.insetBy(dx: 12, dy: 12)
         if let overlay {
-            let size = pinnedDocument == nil ? screen.frame.size : overlay.region.size
+            let desktop = overlay.source != nil ? image : overlay.desktopSnapshot
+            let size = overlay.source != nil ? screen.frame.size : overlay.region.size
             canvas = AnnotationCanvas(image: image, displayScale: size.width / CGFloat(image.width),
                                       backingScale: backingScale, heightScale: size.height / CGFloat(image.height),
                                       annotations: pinnedDocument?.annotations ?? [])
             super.init(window: overlay.window)
             overlay.window.level = .floating
-            installOverlay(overlay, desktop: pinnedDocument == nil ? image : nil, screen: screen)
+            installOverlay(overlay, desktop: desktop, screen: screen)
         } else {
             let scale = min(1 / backingScale, (available.width - 20) / CGFloat(image.width))
             canvas = AnnotationCanvas(image: image, displayScale: scale, backingScale: backingScale)
@@ -102,7 +106,7 @@ final class ScreenshotEditor: NSWindowController {
         let visible = screen.visibleFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
             .insetBy(dx: 10, dy: 10)
         let toolbar = makeToolbar(in: background, available: visible)
-        if let desktop {
+        if overlay.source != nil, let desktop {
             let updateRegion: (CGRect) -> Void = { [weak canvas, weak viewport] rect in
                 viewport?.frame = rect
                 canvas?.setFrameOrigin(CGPoint(x: -rect.minX, y: -rect.minY))
@@ -120,7 +124,7 @@ final class ScreenshotEditor: NSWindowController {
             cropFrame = handles
             updateRegion(region)
         } else {
-            pinnedRegion = region
+            fixedRegion = region
             viewport.wantsLayer = true
             viewport.layer?.borderColor = NSColor.yuCapAccent.cgColor
             viewport.layer?.borderWidth = 1.5
@@ -197,6 +201,9 @@ final class ScreenshotEditor: NSWindowController {
         options.setContentHuggingPriority(.required, for: .horizontal)
         configureColorSwatch(colorSwatch, label: "颜色") { [weak self] color in
             self?.canvas.changeStyle { $0.color = color }
+        }
+        configureColorSwatch(shapeFillSwatch, label: "填充颜色") { [weak self] color in
+            self?.canvas.changeStyle { $0.shapeFillColor = color }
         }
         configureColorSwatch(decorationSwatch, label: "背景或边框颜色") { [weak self] color in
             self?.canvas.changeStyle { $0.decorationColor = color }
@@ -277,7 +284,9 @@ final class ScreenshotEditor: NSWindowController {
         title.textColor = isEditing ? .yuCapAccent : NSColor(white: 0.97, alpha: 1)
         options.addArrangedSubview(title)
         options.addArrangedSubview(divider())
-        if tool.usesColor {
+        if tool.supportsShapeMode {
+            addShapeOptions(for: tool, style: style)
+        } else if tool.usesColor {
             let colorLabel = tool.usesText ? "文字颜色" : "颜色"
             colorSwatch.color = style.color
             colorSwatch.toolTip = colorLabel
@@ -303,7 +312,7 @@ final class ScreenshotEditor: NSWindowController {
                          selection: style.lineBend == 0 ? 0 : 1,
                          label: "线形", action: #selector(changeLineShape(_:)))
         }
-        if let label = tool.sizeLabel {
+        if let label = tool.sizeLabel, !tool.supportsShapeMode || style.shapeMode != .solid {
             let caption = tool == .mosaic && style.mosaicMode == .blurred ? "模糊强度" : label
             addSlider(caption, value: style.size, range: tool.sizeRange, action: #selector(changeSize(_:)))
         }
@@ -336,6 +345,38 @@ final class ScreenshotEditor: NSWindowController {
         }
         floatingToolbar?.showOptions(true)
         cropFrame?.needsDisplay = true
+    }
+
+    private func addShapeOptions(for tool: DrawingTool, style: ToolStyle) {
+        let modes = ShapeMode.allCases
+        addIconGroup(modes.map { $0.toolbarIcon(for: tool) }, labels: modes.map(\.label),
+                     selection: modes.firstIndex(of: style.shapeMode), label: "形状样式",
+                     action: #selector(changeShapeMode(_:)))
+
+        if style.shapeMode != .outline {
+            if style.shapeMode == .bordered {
+                addOptionCaption("填充")
+            }
+            shapeFillSwatch.color = style.shapeFillColor
+            options.addArrangedSubview(shapeFillSwatch)
+        }
+        if style.shapeMode != .solid {
+            if style.shapeMode == .bordered {
+                addOptionCaption("边框")
+            }
+            colorSwatch.color = style.color
+            colorSwatch.toolTip = "边框颜色"
+            colorSwatch.setAccessibilityLabel("边框颜色")
+            options.addArrangedSubview(colorSwatch)
+        }
+    }
+
+    @objc private func changeShapeMode(_ sender: NSSegmentedControl) {
+        guard ShapeMode.allCases.indices.contains(sender.selectedSegment) else { return }
+        let mode = ShapeMode.allCases[sender.selectedSegment]
+        canvas.changeStyle { $0.shapeMode = mode }
+        refreshOptions()
+        window?.makeFirstResponder(canvas)
     }
 
     private func addIconGroup(_ icons: [ToolbarIcon], labels: [String], selection: Int?, label: String, action: Selector) {
@@ -396,10 +437,7 @@ final class ScreenshotEditor: NSWindowController {
 
     private func addSlider(_ label: String, value: CGFloat, range: ClosedRange<Double>,
                            suffix: String = "", action: Selector) {
-        let caption = NSTextField(labelWithString: label)
-        caption.font = .systemFont(ofSize: 11, weight: .medium)
-        caption.textColor = NSColor(white: 0.76, alpha: 1)
-        options.addArrangedSubview(caption)
+        addOptionCaption(label)
         let slider = StyleSlider(frame: .zero)
         slider.cell = ToolbarSliderCell()
         slider.minValue = range.lowerBound
@@ -425,6 +463,13 @@ final class ScreenshotEditor: NSWindowController {
         slider.refreshValue()
         options.addArrangedSubview(slider)
         options.addArrangedSubview(slider.readout)
+    }
+
+    private func addOptionCaption(_ label: String) {
+        let caption = NSTextField(labelWithString: label)
+        caption.font = .systemFont(ofSize: 11, weight: .medium)
+        caption.textColor = NSColor(white: 0.76, alpha: 1)
+        options.addArrangedSubview(caption)
     }
 
     @objc private func selectTool(_ sender: NSButton) {
@@ -498,24 +543,39 @@ final class ScreenshotEditor: NSWindowController {
     }
 
     @objc private func saveImage() {
-        guard let window, let data = png() else { showFailure("无法生成图片"); return }
-        colorPicker.deactivate()
+        guard let window else { return }
+        colorPicker.closeAll()
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         let folder = AppPreferences.saveFolder
         panel.directoryURL = folder
         panel.nameFieldStringValue = AppPreferences.nameTemplate.availablePNGName(for: capturedAt, in: folder)
+        let hidesOverlay = overlay != nil
         let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            do {
-                try data.write(to: url, options: .atomic)
-                self?.close()
-            } catch {
-                NSApp.presentError(error)
+            panel.orderOut(nil)
+            guard let self else { return }
+            if response == .OK, let url = panel.url {
+                if let data = self.png() {
+                    do {
+                        try data.write(to: url, options: .atomic)
+                        self.close()
+                        return
+                    } catch {
+                        NSApp.presentError(error)
+                    }
+                } else {
+                    self.showFailure("无法生成图片")
+                }
             }
+            if hidesOverlay { self.window?.makeKeyAndOrderFront(nil) }
         }
-        if overlay == nil { panel.beginSheetModal(for: window, completionHandler: completion) }
-        else { panel.begin(completionHandler: completion) }
+        if hidesOverlay {
+            // The floating capture overlay would cover a standalone save dialog.
+            window.orderOut(nil)
+            completion(panel.runModal())
+        } else {
+            panel.beginSheetModal(for: window, completionHandler: completion)
+        }
     }
 
     @objc private func airDropImage() {
@@ -554,7 +614,7 @@ final class ScreenshotEditor: NSWindowController {
             showFailure("无法生成图片")
             return
         }
-        let screenFrame = (crop ?? pinnedRegion).flatMap { window?.convertToScreen($0) }
+        let screenFrame = (crop ?? fixedRegion).flatMap { window?.convertToScreen($0) }
         pinImage(PinSnapshot(document: document, preview: preview, screenFrame: screenFrame))
         close()
     }

@@ -136,7 +136,8 @@ extension Annotation {
     }
 
     func contains(_ point: CGPoint, tolerance: CGFloat, scale: CGFloat, includesInterior: Bool) -> Bool {
-        let margin = tolerance + style.size * scale / 2
+        let strokeWidth = tool.supportsShapeMode && style.shapeMode == .solid ? 0 : style.size * scale
+        let margin = tolerance + strokeWidth / 2
         switch tool {
         case .line, .arrow:
             if points.first == points.last { return distance(point, to: points[0]) <= margin }

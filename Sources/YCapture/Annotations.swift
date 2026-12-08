@@ -315,7 +315,8 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         return annotations.last {
             $0.contains(point, tolerance: hitTolerance, scale: backingScale, includesInterior: false)
         } ?? annotations.last {
-            ($0.tool != .focus || $0.id == selectedID || tool == nil)
+            !(tool == $0.tool && $0.tool.supportsShapeMode)
+                && ($0.tool != .focus || $0.id == selectedID || tool == nil)
                 && $0.contains(point, tolerance: hitTolerance, scale: backingScale, includesInterior: true)
         }
     }
@@ -372,7 +373,7 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         }
         if selectedIndex != nil {
             select(nil)
-            if !forceDrawing { return }
+            if !forceDrawing, tool?.supportsShapeMode != true { return }
         }
         guard let tool, let style else { return }
         var annotation = Annotation(tool: tool, style: style, points: [point])
@@ -775,14 +776,20 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         context.setLineJoin(.round)
 
         switch annotation.tool {
-        case .rectangle:
-            if annotation.style.cornerRadius == 0 {
-                context.stroke(rect)
-            } else {
+        case .rectangle, .ellipse:
+            if annotation.tool == .rectangle {
                 context.addPath(annotation.rectanglePath(scale: backingScale))
-                context.strokePath()
+            } else {
+                context.addEllipse(in: rect)
             }
-        case .ellipse: context.strokeEllipse(in: rect)
+            switch annotation.style.shapeMode {
+            case .outline:
+                context.strokePath()
+            case .solid, .bordered:
+                let fill = annotation.style.shapeFillColor
+                context.setFillColor((fill.usingColorSpace(.sRGB) ?? fill).cgColor)
+                context.drawPath(using: annotation.style.shapeMode == .solid ? .fill : .fillStroke)
+            }
         case .line, .arrow:
             context.addPath(annotation.linePath(scale: backingScale))
             context.strokePath()

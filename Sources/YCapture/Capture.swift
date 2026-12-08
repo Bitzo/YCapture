@@ -17,6 +17,29 @@ struct CaptureSource {
                   filter: SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: visiblePins))
     }
 
+    func windowTargets(in content: SCShareableContent) -> [WindowCaptureTarget] {
+        let windows = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
+        let displayBounds = CGDisplayBounds(display.displayID)
+        let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        guard let windowList = windowList as? [[String: Any]] else { return [] }
+
+        // Quartz lists on-screen windows front to back in the same coordinate space as the display bounds.
+        return windowList.compactMap { info in
+            guard let id = info[kCGWindowNumber as String] as? CGWindowID,
+                  let window = windows[id],
+                  window.windowLayer == 0,
+                  let owner = window.owningApplication,
+                  owner.processID != ProcessInfo.processInfo.processIdentifier,
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+                  frame.intersects(displayBounds)
+            else { return nil }
+            let region = frame.offsetBy(dx: -displayBounds.minX, dy: -displayBounds.minY)
+            return WindowCaptureTarget(window: window, region: region)
+        }
+    }
+
     private init(screen: NSScreen, display: SCDisplay, visiblePinIDs: Set<CGWindowID>, filter: SCContentFilter) {
         self.screen = screen
         self.display = display
@@ -59,6 +82,29 @@ struct CaptureSource {
     }
 }
 
+struct WindowCaptureTarget {
+    let window: SCWindow
+    let region: CGRect
+
+    func image() async throws -> CGImage {
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let size = filter.contentRect.size
+        let scale = CGFloat(filter.pointPixelScale)
+        let config = SCStreamConfiguration()
+        config.width = max(1, Int((size.width * scale).rounded()))
+        config.height = max(1, Int((size.height * scale).rounded()))
+        config.showsCursor = false
+        config.ignoreShadowsSingleWindow = true
+        config.ignoreGlobalClipSingleWindow = true
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+}
+
+enum CaptureSelection {
+    case region(CGRect)
+    case window(WindowCaptureTarget)
+}
+
 private enum CaptureSourceError: Error {
     case scrollWindowsUnavailable
 }
@@ -71,7 +117,11 @@ final class CaptureWindow: NSWindow {
 final class SelectionView: NSView {
     private let preview: NSImage
     private let imageSize: CGSize
-    private let completion: (CGRect?) -> Void
+    private let windowTargets: [WindowCaptureTarget]
+    private let completion: (CaptureSelection?) -> Void
+    private var pointer: CGPoint?
+    private var hoveredWindow: WindowCaptureTarget?
+    private var mouseTracking: NSTrackingArea?
     private var didDrag = false
     private var start: CGPoint?
     private var selection = CGRect.zero
@@ -82,10 +132,11 @@ final class SelectionView: NSView {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
-    init(frame: CGRect, image: CGImage,
-         completion: @escaping (CGRect?) -> Void) {
+    init(frame: CGRect, image: CGImage, windowTargets: [WindowCaptureTarget],
+         completion: @escaping (CaptureSelection?) -> Void) {
         preview = NSImage(cgImage: image, size: frame.size)
         imageSize = CGSize(width: image.width, height: image.height)
+        self.windowTargets = windowTargets
         self.completion = completion
         super.init(frame: frame)
     }
@@ -94,13 +145,45 @@ final class SelectionView: NSView {
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let mouseTracking { removeTrackingArea(mouseTracking) }
+        let tracking = NSTrackingArea(rect: .zero,
+            options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved],
+            owner: self, userInfo: nil)
+        addTrackingArea(tracking)
+        mouseTracking = tracking
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window { updatePointer(convert(window.mouseLocationOutsideOfEventStream, from: nil)) }
+    }
+
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+
+    override func mouseMoved(with event: NSEvent) {
+        updatePointer(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) { updatePointer(nil) }
+
     override func draw(_ dirtyRect: NSRect) {
         preview.draw(in: bounds, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+        let highlightedWindow = selection.isEmpty && !didDrag ? hoveredWindow?.region : nil
         let shade = NSBezierPath(rect: bounds)
-        shade.appendRect(selection)
+        let opening = (highlightedWindow ?? selection).intersection(bounds)
+        if !opening.isEmpty { shade.appendRect(opening) }
         shade.windingRule = .evenOdd
         NSColor.black.withAlphaComponent(0.52).setFill()
         shade.fill()
+        if let highlightedWindow {
+            NSColor.yuCapAccent.setStroke()
+            let outline = NSBezierPath(rect: highlightedWindow)
+            outline.lineWidth = 2
+            outline.stroke()
+        }
+        if let pointer { drawGuides(at: pointer) }
         if !selection.isEmpty {
             NSColor.yuCapAccent.setStroke()
             NSBezierPath(rect: selection).stroke()
@@ -110,7 +193,14 @@ final class SelectionView: NSView {
             }
             SelectionMetricsBadge.draw(for: selection, in: bounds, imageSize: imageSize, flipped: true)
         }
-        let help = selection.isEmpty ? "拖动框选  ·  F 当前屏幕  ·  Esc 取消" : "松开鼠标开始标注  ·  Esc 取消"
+        let help: String
+        if didDrag {
+            help = "松开鼠标开始标注  ·  Esc 取消"
+        } else if windowTargets.isEmpty {
+            help = "拖动框选  ·  F 当前屏幕  ·  Esc 取消"
+        } else {
+            help = "单击截窗口  ·  拖动框选  ·  F 当前屏幕  ·  Esc 取消"
+        }
         let text = NSAttributedString(string: help, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.white
         ])
@@ -122,6 +212,47 @@ final class SelectionView: NSView {
         text.draw(at: CGPoint(x: label.minX + 12, y: label.minY + 6))
     }
 
+    private func updatePointer(_ point: CGPoint?) {
+        let next = point.flatMap { bounds.contains($0) ? $0 : nil }
+        let target = selection.isEmpty && !didDrag
+            ? next.flatMap { point in windowTargets.first { $0.region.contains(point) } }
+            : nil
+        if target?.window.windowID != hoveredWindow?.window.windowID {
+            hoveredWindow = target
+            needsDisplay = true
+        } else if pointer != next {
+            for point in [pointer, next].compactMap({ $0 }) {
+                setNeedsDisplay(CGRect(x: bounds.minX, y: point.y - 7, width: bounds.width, height: 14))
+                setNeedsDisplay(CGRect(x: point.x - 7, y: bounds.minY, width: 14, height: bounds.height))
+            }
+        }
+        pointer = next
+    }
+
+    private func drawGuides(at point: CGPoint) {
+        let guides = NSBezierPath()
+        guides.move(to: CGPoint(x: bounds.minX, y: point.y))
+        guides.line(to: CGPoint(x: bounds.maxX, y: point.y))
+        guides.move(to: CGPoint(x: point.x, y: bounds.minY))
+        guides.line(to: CGPoint(x: point.x, y: bounds.maxY))
+        for x in stride(from: bounds.minX + 16, to: bounds.maxX, by: 16) {
+            let halfLength: CGFloat = Int(x - bounds.minX) % 80 == 0 ? 5 : 2.5
+            guides.move(to: CGPoint(x: x, y: point.y - halfLength))
+            guides.line(to: CGPoint(x: x, y: point.y + halfLength))
+        }
+        for y in stride(from: bounds.minY + 16, to: bounds.maxY, by: 16) {
+            let halfLength: CGFloat = Int(y - bounds.minY) % 80 == 0 ? 5 : 2.5
+            guides.move(to: CGPoint(x: point.x - halfLength, y: y))
+            guides.line(to: CGPoint(x: point.x + halfLength, y: y))
+        }
+        guides.lineWidth = 1.5
+        NSColor.black.withAlphaComponent(0.23).setStroke()
+        guides.stroke()
+        guides.lineWidth = 1
+        NSColor.white.withAlphaComponent(0.34).setStroke()
+        guides.stroke()
+    }
+
     private var corners: [CGPoint] {
         [CGPoint(x: selection.minX, y: selection.minY), CGPoint(x: selection.maxX, y: selection.minY),
          CGPoint(x: selection.minX, y: selection.maxY), CGPoint(x: selection.maxX, y: selection.maxY)]
@@ -131,6 +262,7 @@ final class SelectionView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         if event.clickCount == 2 && selection.contains(point) { confirm(); return }
         didDrag = false
+        updatePointer(point)
         previous = selection
         handle = selection.isEmpty ? nil : corners.first { hypot($0.x - point.x, $0.y - point.y) <= 8 }
         moving = handle == nil && selection.contains(point)
@@ -138,9 +270,16 @@ final class SelectionView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        updateDrag(to: convert(event.locationInWindow, from: nil))
+    }
+
+    private func updateDrag(to raw: CGPoint) {
         guard let start else { return }
+        guard didDrag || hypot(raw.x - start.x, raw.y - start.y) >= 4 else {
+            updatePointer(raw)
+            return
+        }
         didDrag = true
-        let raw = convert(event.locationInWindow, from: nil)
         let point = CGPoint(x: max(0, min(bounds.width, raw.x)), y: max(0, min(bounds.height, raw.y)))
         if let handle {
             let opposite = CGPoint(x: handle.x == previous.minX ? previous.maxX : previous.minX,
@@ -152,13 +291,25 @@ final class SelectionView: NSView {
         } else {
             selection = rectBetween(start, point)
         }
+        updatePointer(point)
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
         guard start != nil else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        updateDrag(to: point)
         start = nil
-        if didDrag { confirm() }
+        if didDrag {
+            if !confirm() {
+                selection = previous
+                didDrag = false
+                updatePointer(point)
+                needsDisplay = true
+            }
+        } else if let hoveredWindow {
+            completion(.window(hoveredWindow))
+        }
     }
 
     override func keyDown(with event: NSEvent) {
@@ -174,10 +325,12 @@ final class SelectionView: NSView {
         }
     }
 
-    private func confirm() {
+    @discardableResult
+    private func confirm() -> Bool {
         let region = selection.integral.intersection(bounds)
-        guard region.width >= 8, region.height >= 8 else { return }
-        completion(region)
+        guard region.width >= 8, region.height >= 8 else { return false }
+        completion(.region(region))
+        return true
     }
 }
 
