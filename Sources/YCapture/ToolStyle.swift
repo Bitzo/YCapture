@@ -52,6 +52,7 @@ struct ToolStyle: Equatable {
     static let cornerRadiusRange: ClosedRange<Double> = 0...100
     static let lineBendRange: ClosedRange<Double> = -2...2
     static let defaultLineBend: CGFloat = 0.22
+    static let blurStrengthRange: ClosedRange<Double> = 4...30
 
     var color: NSColor
     var size: CGFloat
@@ -65,12 +66,14 @@ struct ToolStyle: Equatable {
     var marker: CalloutMarker
     var markerColor: NSColor
     var mosaicMode: MosaicMode
+    var blurStrength: CGFloat
 
     init(tool: DrawingTool, defaults: UserDefaults = .standard) {
         let saved = defaults.dictionary(forKey: tool.styleKey) ?? [:]
         let defaultColor: NSColor = tool == .highlight ? .systemYellow : tool == .callout ? .white : .systemRed
         color = Self.readColor(saved["color"], fallback: defaultColor)
-        size = Self.value(saved["size"], range: tool.sizeRange, fallback: tool.defaultSize)
+        let size = Self.value(saved["size"], range: tool.sizeRange, fallback: tool.defaultSize)
+        self.size = size
         shapeMode = ShapeMode(rawValue: saved["shapeMode"] as? String ?? "") ?? .outline
         shapeFillColor = Self.readColor(saved["shapeFillColor"], fallback: .white)
         cornerRadius = Self.value(saved["cornerRadius"], range: Self.cornerRadiusRange, fallback: 0)
@@ -81,6 +84,9 @@ struct ToolStyle: Equatable {
         marker = CalloutMarker(rawValue: saved["marker"] as? String ?? "") ?? .ring
         markerColor = Self.readColor(saved["markerColor"], fallback: .systemRed)
         mosaicMode = MosaicMode(rawValue: saved["mosaicMode"] as? String ?? "") ?? .pixelated
+        let defaultBlurStrength = DrawingTool.mosaic.defaultSize
+        let legacyBlurStrength = tool == .mosaic ? min(size, Self.blurStrengthRange.upperBound) : defaultBlurStrength
+        blurStrength = Self.value(saved["blurStrength"], range: Self.blurStrengthRange, fallback: legacyBlurStrength)
     }
 
     func save(for tool: DrawingTool, defaults: UserDefaults = .standard) {
@@ -89,6 +95,7 @@ struct ToolStyle: Equatable {
                                      "mosaicMode": mosaicMode.rawValue]
         if tool == .rectangle { values["cornerRadius"] = cornerRadius }
         if tool.supportsCurves { values["lineBend"] = lineBend }
+        if tool == .mosaic { values["blurStrength"] = blurStrength }
         var colors = [("color", color), ("decorationColor", decorationColor), ("markerColor", markerColor)]
         if tool.supportsShapeMode {
             values["shapeMode"] = shapeMode.rawValue

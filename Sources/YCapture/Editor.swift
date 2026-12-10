@@ -1,6 +1,13 @@
 import AppKit
 import SwiftUI
 
+enum EditorActionShortcut: String {
+    case scrollCapture = "s"
+    case airDrop = "d"
+
+    var label: String { rawValue.uppercased() }
+}
+
 struct CaptureOverlay {
     let window: CaptureWindow
     let region: CGRect
@@ -87,6 +94,12 @@ final class ScreenshotEditor: NSWindowController {
             guard let self, self.overlay != nil, let slider = self.primarySlider else { return false }
             return slider.adjust(with: event)
         }
+        canvas.onActionShortcut = { [weak self] shortcut in
+            switch shortcut {
+            case .scrollCapture: self?.beginScrollCapture()
+            case .airDrop: self?.airDropImage()
+            }
+        }
         refreshHistory()
     }
 
@@ -169,7 +182,7 @@ final class ScreenshotEditor: NSWindowController {
         }
         if canScrollCapture {
             let button = ToolbarButton()
-            configure(button, icon: .scrollCapture, label: "滚动截图",
+            configure(button, icon: .scrollCapture, label: "滚动截图（\(EditorActionShortcut.scrollCapture.label)）",
                       action: #selector(beginScrollCapture), width: buttonWidth)
             primary.addArrangedSubview(button)
             primary.addArrangedSubview(divider())
@@ -181,7 +194,7 @@ final class ScreenshotEditor: NSWindowController {
         let actions: [(ToolbarIcon, String, Selector)] = [
             (.copy, "复制", #selector(copyImage)),
             (.save, "保存 PNG", #selector(saveImage)),
-            (.airDrop, "隔空投送", #selector(airDropImage)),
+            (.airDrop, "隔空投送（\(EditorActionShortcut.airDrop.label)）", #selector(airDropImage)),
             (.pin, "钉图", #selector(pin)),
             (.close, "关闭", #selector(closeEditor)),
             (.complete, "完成（复制并关闭）", #selector(copyImage))
@@ -313,8 +326,12 @@ final class ScreenshotEditor: NSWindowController {
                          label: "线形", action: #selector(changeLineShape(_:)))
         }
         if let label = tool.sizeLabel, !tool.supportsShapeMode || style.shapeMode != .solid {
-            let caption = tool == .mosaic && style.mosaicMode == .blurred ? "模糊强度" : label
-            addSlider(caption, value: style.size, range: tool.sizeRange, action: #selector(changeSize(_:)))
+            if tool == .mosaic && style.mosaicMode == .blurred {
+                addSlider("模糊强度", value: style.blurStrength, range: ToolStyle.blurStrengthRange,
+                          action: #selector(changeBlurStrength(_:)))
+            } else {
+                addSlider(label, value: style.size, range: tool.sizeRange, action: #selector(changeSize(_:)))
+            }
         }
         if tool == .rectangle {
             addSlider("圆角", value: style.cornerRadius, range: ToolStyle.cornerRadiusRange,
@@ -484,6 +501,11 @@ final class ScreenshotEditor: NSWindowController {
         sender.refreshValue()
     }
 
+    @objc private func changeBlurStrength(_ sender: StyleSlider) {
+        canvas.changeStyle { $0.blurStrength = sender.doubleValue.rounded() }
+        sender.refreshValue()
+    }
+
     @objc private func changeCornerRadius(_ sender: StyleSlider) {
         canvas.changeStyle { $0.cornerRadius = sender.doubleValue.rounded() }
         sender.refreshValue()
@@ -545,12 +567,26 @@ final class ScreenshotEditor: NSWindowController {
     @objc private func saveImage() {
         guard let window else { return }
         colorPicker.closeAll()
+        let folder = AppPreferences.saveFolder
+        let template = AppPreferences.nameTemplate
+        let hidesOverlay = overlay != nil
+        if !AppPreferences.confirmSaveLocation {
+            guard let data = png() else { showFailure("无法生成图片"); return }
+            do {
+                try template.writePNG(data, for: capturedAt, in: folder)
+                close()
+            } catch {
+                if hidesOverlay { window.orderOut(nil) }
+                NSApp.presentError(error)
+                if hidesOverlay { window.makeKeyAndOrderFront(nil) }
+            }
+            return
+        }
+
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        let folder = AppPreferences.saveFolder
         panel.directoryURL = folder
-        panel.nameFieldStringValue = AppPreferences.nameTemplate.availablePNGName(for: capturedAt, in: folder)
-        let hidesOverlay = overlay != nil
+        panel.nameFieldStringValue = template.availablePNGName(for: capturedAt, in: folder)
         let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             panel.orderOut(nil)
             guard let self else { return }
@@ -1084,7 +1120,7 @@ private final class StyleSlider: NSSlider {
 
     @discardableResult
     func adjust(with event: NSEvent) -> Bool {
-        let delta = event.scrollingDeltaY
+        let delta = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY
         guard isEnabled, delta != 0, abs(delta) >= abs(event.scrollingDeltaX) else { return false }
         if event.momentumPhase != [] { return true }
         let step: CGFloat

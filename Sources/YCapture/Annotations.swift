@@ -77,6 +77,7 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
     var onHistoryChange: (() -> Void)?
     var onSelectionChange: (() -> Void)?
     var onScrollAdjustment: ((NSEvent) -> Bool)?
+    var onActionShortcut: ((EditorActionShortcut) -> Void)?
     private var annotations: [Annotation] = []
     private var undoStack: [[Annotation]] = []
     private var redoStack: [[Annotation]] = []
@@ -507,6 +508,8 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
                 choose(nil)
             } else if let tool = DrawingTool.allCases.first(where: { $0.shortcut == key }) {
                 choose(tool)
+            } else if let shortcut = EditorActionShortcut(rawValue: key), let onActionShortcut {
+                if !event.isARepeat { onActionShortcut(shortcut) }
             } else {
                 super.keyDown(with: event)
             }
@@ -822,7 +825,9 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
             context.setFillColor(NSColor.black.withAlphaComponent(opacity).cgColor)
             context.fillPath(using: .evenOdd)
         case .mosaic:
-            drawMosaic(rect, from: image, mode: annotation.style.mosaicMode, size: width, in: context)
+            let mode = annotation.style.mosaicMode
+            let size = mode == .blurred ? annotation.style.blurStrength * backingScale : width
+            drawMosaic(rect, from: image, mode: mode, size: size, in: context)
         }
     }
 }

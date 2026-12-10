@@ -4,17 +4,17 @@ import ScreenCaptureKit
 struct CaptureSource {
     let screen: NSScreen
     private let display: SCDisplay
-    private let visiblePinIDs: Set<CGWindowID>
+    private let includedOwnWindowIDs: Set<CGWindowID>
     private let filter: SCContentFilter
 
-    init?(screen: NSScreen, content: SCShareableContent, visiblePinIDs: Set<CGWindowID>) {
+    init?(screen: NSScreen, content: SCShareableContent, includedOwnWindowIDs: Set<CGWindowID>) {
         guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
               let display = content.displays.first(where: { $0.displayID == id.uint32Value })
         else { return nil }
         let ownApps = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
-        let visiblePins = content.windows.filter { visiblePinIDs.contains($0.windowID) }
-        self.init(screen: screen, display: display, visiblePinIDs: visiblePinIDs,
-                  filter: SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: visiblePins))
+        let includedWindows = content.windows.filter { includedOwnWindowIDs.contains($0.windowID) }
+        self.init(screen: screen, display: display, includedOwnWindowIDs: includedOwnWindowIDs,
+                  filter: SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: includedWindows))
     }
 
     func windowTargets(in content: SCShareableContent) -> [WindowCaptureTarget] {
@@ -29,7 +29,7 @@ struct CaptureSource {
                   let window = windows[id],
                   window.windowLayer == 0,
                   let owner = window.owningApplication,
-                  owner.processID != ProcessInfo.processInfo.processIdentifier,
+                  owner.processID != ProcessInfo.processInfo.processIdentifier || includedOwnWindowIDs.contains(id),
                   (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
                   let bounds = info[kCGWindowBounds as String] as? [String: Any],
                   let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
@@ -40,10 +40,10 @@ struct CaptureSource {
         }
     }
 
-    private init(screen: NSScreen, display: SCDisplay, visiblePinIDs: Set<CGWindowID>, filter: SCContentFilter) {
+    private init(screen: NSScreen, display: SCDisplay, includedOwnWindowIDs: Set<CGWindowID>, filter: SCContentFilter) {
         self.screen = screen
         self.display = display
-        self.visiblePinIDs = visiblePinIDs
+        self.includedOwnWindowIDs = includedOwnWindowIDs
         self.filter = filter
     }
 
@@ -55,19 +55,19 @@ struct CaptureSource {
         let processID = ProcessInfo.processInfo.processIdentifier
         let excluded = content.windows.filter { window in
             windowIDs.contains(window.windowID) ||
-                (window.owningApplication?.processID == processID && !visiblePinIDs.contains(window.windowID))
+                (window.owningApplication?.processID == processID && !includedOwnWindowIDs.contains(window.windowID))
         }
         let liveFilter: SCContentFilter
         if windowIDs.isSubset(of: Set(excluded.map(\.windowID))) {
             liveFilter = SCContentFilter(display: display, excludingWindows: excluded)
         } else if let ownApp = content.applications.first(where: { $0.processID == processID }) ??
                     excluded.compactMap(\.owningApplication).first(where: { $0.processID == processID }) {
-            let visiblePins = content.windows.filter { visiblePinIDs.contains($0.windowID) }
-            liveFilter = SCContentFilter(display: display, excludingApplications: [ownApp], exceptingWindows: visiblePins)
+            let includedWindows = content.windows.filter { includedOwnWindowIDs.contains($0.windowID) }
+            liveFilter = SCContentFilter(display: display, excludingApplications: [ownApp], exceptingWindows: includedWindows)
         } else {
             throw CaptureSourceError.scrollWindowsUnavailable
         }
-        return CaptureSource(screen: screen, display: display, visiblePinIDs: visiblePinIDs, filter: liveFilter)
+        return CaptureSource(screen: screen, display: display, includedOwnWindowIDs: includedOwnWindowIDs, filter: liveFilter)
     }
 
     func image(region: CGRect? = nil) async throws -> CGImage {
@@ -235,16 +235,6 @@ final class SelectionView: NSView {
         guides.line(to: CGPoint(x: bounds.maxX, y: point.y))
         guides.move(to: CGPoint(x: point.x, y: bounds.minY))
         guides.line(to: CGPoint(x: point.x, y: bounds.maxY))
-        for x in stride(from: bounds.minX + 16, to: bounds.maxX, by: 16) {
-            let halfLength: CGFloat = Int(x - bounds.minX) % 80 == 0 ? 5 : 2.5
-            guides.move(to: CGPoint(x: x, y: point.y - halfLength))
-            guides.line(to: CGPoint(x: x, y: point.y + halfLength))
-        }
-        for y in stride(from: bounds.minY + 16, to: bounds.maxY, by: 16) {
-            let halfLength: CGFloat = Int(y - bounds.minY) % 80 == 0 ? 5 : 2.5
-            guides.move(to: CGPoint(x: point.x - halfLength, y: y))
-            guides.line(to: CGPoint(x: point.x + halfLength, y: y))
-        }
         guides.lineWidth = 1.5
         NSColor.black.withAlphaComponent(0.23).setStroke()
         guides.stroke()

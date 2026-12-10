@@ -3,13 +3,16 @@ import Carbon.HIToolbox
 
 enum AppInfo {
     static let name = "YCapture"
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.4"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.5"
     static let versionLabel: String = {
-        let label = "版本 V\(version)"
+        let label = "版本 \(displayVersion())"
         guard let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
               !build.isEmpty else { return label }
         return "\(label) (\(build))"
     }()
+
+    static func displayVersion(_ version: String = AppInfo.version) -> String { "v\(version)" }
+
     static let repositoryURL = URL(string: "https://github.com/Bitzo/YCapture")!
     static let releasesURL = URL(string: "https://github.com/Bitzo/YCapture/releases")!
     static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/Bitzo/YCapture/releases/latest")!
@@ -211,13 +214,32 @@ struct NameTemplate: Codable, Equatable {
 
     func availablePNGName(for date: Date, in directory: URL) -> String {
         let stem = baseName(for: date)
-        var candidate = "\(stem).png"
-        var seq = 1
+        var sequence = 0
+        var candidate = pngName(stem: stem, sequence: sequence)
         while FileManager.default.fileExists(atPath: directory.appendingPathComponent(candidate).path) {
-            candidate = "\(stem)\(duplicate.suffix(seq)).png"
-            seq += 1
+            sequence += 1
+            candidate = pngName(stem: stem, sequence: sequence)
         }
         return candidate
+    }
+
+    func writePNG(_ data: Data, for date: Date, in directory: URL) throws {
+        let stem = baseName(for: date)
+        var sequence = 0
+        while true {
+            let url = directory.appendingPathComponent(pngName(stem: stem, sequence: sequence))
+            do {
+                try data.write(to: url, options: .withoutOverwriting)
+                return
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                sequence += 1
+            }
+        }
+    }
+
+    private func pngName(stem: String, sequence: Int) -> String {
+        let suffix = sequence == 0 ? "" : duplicate.suffix(sequence)
+        return "\(stem)\(suffix).png"
     }
 }
 
@@ -235,14 +257,21 @@ enum AppPreferences {
     static var saveFolder: URL {
         get {
             if let path = UserDefaults.standard.string(forKey: "settings.saveFolder") {
-                var isDirectory: ObjCBool = false
-                if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
-                    return URL(fileURLWithPath: path, isDirectory: true)
-                }
+                return URL(fileURLWithPath: path, isDirectory: true)
             }
             return FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
         }
         set { UserDefaults.standard.set(newValue.path, forKey: "settings.saveFolder") }
+    }
+
+    static var showMenuBarIcon: Bool {
+        get { UserDefaults.standard.object(forKey: "settings.showMenuBarIcon") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "settings.showMenuBarIcon") }
+    }
+
+    static var confirmSaveLocation: Bool {
+        get { UserDefaults.standard.object(forKey: "settings.confirmSaveLocation") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "settings.confirmSaveLocation") }
     }
 
     static var autoDownloadUpdates: Bool {

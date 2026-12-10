@@ -311,12 +311,12 @@ final class UpdateManager {
                 case .noReleases:
                     if manual {
                         self.showInfoAlert(title: "已是最新版本",
-                                           message: "当前版本 \(AppInfo.version) 暂无可用的更新版本。")
+                                           message: "当前版本 \(AppInfo.displayVersion()) 暂无可用的更新版本。")
                     }
                 case .upToDate:
                     if manual {
                         self.showInfoAlert(title: "已是最新版本",
-                                           message: "当前版本 \(AppInfo.version) 已经是最新版本。")
+                                           message: "当前版本 \(AppInfo.displayVersion()) 已经是最新版本。")
                     }
                 case .available(let release):
                     if manual {
@@ -605,10 +605,10 @@ private struct UpdatePromptView: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("发现新版本 \(AppInfo.name) \(model.release.version)")
+                    Text("发现新版本 \(AppInfo.name) \(AppInfo.displayVersion(model.release.version))")
                         .font(.headline)
                     HStack(spacing: 8) {
-                        Text("当前版本 \(AppInfo.version) → 新版本 \(model.release.version)")
+                        Text("当前版本 \(AppInfo.displayVersion()) → 新版本 \(AppInfo.displayVersion(model.release.version))")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         if model.downloadedDMG != nil {

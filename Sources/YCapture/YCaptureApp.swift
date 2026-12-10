@@ -35,6 +35,7 @@ import ScreenCaptureKit
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
+        item.isVisible = AppPreferences.showMenuBarIcon
         installEditMenu()
         installHotkeys()
         updater.startAutomaticChecks()
@@ -44,6 +45,9 @@ import ScreenCaptureKit
         let mainMenu = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
+        let settings = appMenu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
+        settings.target = self
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "退出 \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         mainMenu.addItem(appItem)
@@ -110,9 +114,16 @@ import ScreenCaptureKit
         if let handler { RemoveEventHandler(handler) }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !AppPreferences.showMenuBarIcon else { return true }
+        showSettings()
+        return false
+    }
+
     @objc private func showSettings() {
         let controller = settingsWindow ?? SettingsWindow(
             updateShortcut: { [weak self] in self?.updateShortcut($0) ?? false },
+            onMenuBarIconChange: { [weak self] in self?.item.isVisible = $0 },
             onAutoUpdateChange: { [weak self] in self?.updater.setAutomaticChecksEnabled($0) }
         )
         settingsWindow = controller
@@ -152,7 +163,12 @@ import ScreenCaptureKit
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
         starting = true
         let visiblePins = pins.filter(\.isVisible)
-        let visiblePinIDs = Set(visiblePins.compactMap { CGWindowID(exactly: $0.windowNumber) })
+        var includedWindows: [NSWindow] = visiblePins
+        if let settings = settingsWindow?.window, settings.isVisible {
+            includedWindows.append(settings)
+            if let sheet = settings.attachedSheet, sheet.isVisible { includedWindows.append(sheet) }
+        }
+        let includedOwnWindowIDs = Set(includedWindows.compactMap { CGWindowID(exactly: $0.windowNumber) })
         for pin in visiblePins { pin.setCaptureInProgress(true) }
         Task {
             defer {
@@ -161,7 +177,7 @@ import ScreenCaptureKit
             }
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                guard let source = CaptureSource(screen: screen, content: content, visiblePinIDs: visiblePinIDs) else {
+                guard let source = CaptureSource(screen: screen, content: content, includedOwnWindowIDs: includedOwnWindowIDs) else {
                     showError("找不到显示器", "确认显示器连接后，请重试。")
                     return
                 }

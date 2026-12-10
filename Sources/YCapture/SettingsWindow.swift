@@ -8,9 +8,11 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     private let model: SettingsModel
     var isRecordingShortcut: Bool { model.recording }
 
-    init(updateShortcut: @escaping (CaptureShortcut) -> Bool, onAutoUpdateChange: @escaping (Bool) -> Void) {
-        model = SettingsModel(updateShortcut: updateShortcut, onAutoUpdateChange: onAutoUpdateChange)
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 385),
+    init(updateShortcut: @escaping (CaptureShortcut) -> Bool, onMenuBarIconChange: @escaping (Bool) -> Void,
+         onAutoUpdateChange: @escaping (Bool) -> Void) {
+        model = SettingsModel(updateShortcut: updateShortcut, onMenuBarIconChange: onMenuBarIconChange,
+                              onAutoUpdateChange: onAutoUpdateChange)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: SettingsView.size),
                               styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "YCapture 设置"
         window.isReleasedWhenClosed = false
@@ -27,10 +29,13 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         if !wasVisible { window?.centerOnActiveScreen() }
         super.showWindow(sender)
         model.refreshLoginStatus()
+        model.refreshScreenCaptureAccess()
         window?.makeKeyAndOrderFront(nil)
     }
 
     func stopKeyboardCapture() { model.stopRecording() }
+
+    func windowDidBecomeKey(_ notification: Notification) { model.refreshScreenCaptureAccess() }
 
     func windowWillClose(_ notification: Notification) { stopKeyboardCapture() }
 }
@@ -41,6 +46,10 @@ private final class SettingsModel: ObservableObject {
     @Published private(set) var folder = AppPreferences.saveFolder
     @Published private(set) var template = AppPreferences.nameTemplate
     @Published private(set) var loginStatus = SMAppService.mainApp.status
+    @Published private(set) var showMenuBarIcon = AppPreferences.showMenuBarIcon
+    @Published private(set) var confirmSaveLocation = AppPreferences.confirmSaveLocation
+    @Published private(set) var hasScreenCaptureAccess = CGPreflightScreenCaptureAccess()
+    @Published private(set) var screenCaptureHint: String?
     @Published private(set) var autoDownloadUpdates = AppPreferences.autoDownloadUpdates
     @Published private(set) var recording = false
     @Published var message: String?
@@ -48,11 +57,14 @@ private final class SettingsModel: ObservableObject {
     @Published var showsTemplate = false
     weak var window: NSWindow?
     private let updateShortcut: (CaptureShortcut) -> Bool
+    private let onMenuBarIconChange: (Bool) -> Void
     private let onAutoUpdateChange: (Bool) -> Void
     private var monitor: Any?
 
-    init(updateShortcut: @escaping (CaptureShortcut) -> Bool, onAutoUpdateChange: @escaping (Bool) -> Void) {
+    init(updateShortcut: @escaping (CaptureShortcut) -> Bool, onMenuBarIconChange: @escaping (Bool) -> Void,
+         onAutoUpdateChange: @escaping (Bool) -> Void) {
         self.updateShortcut = updateShortcut
+        self.onMenuBarIconChange = onMenuBarIconChange
         self.onAutoUpdateChange = onAutoUpdateChange
     }
 
@@ -120,6 +132,43 @@ private final class SettingsModel: ObservableObject {
         refreshLoginStatus()
     }
 
+    func setMenuBarIcon(_ visible: Bool) {
+        AppPreferences.showMenuBarIcon = visible
+        showMenuBarIcon = visible
+        onMenuBarIconChange(visible)
+    }
+
+    func setConfirmSaveLocation(_ enable: Bool) {
+        AppPreferences.confirmSaveLocation = enable
+        confirmSaveLocation = enable
+    }
+
+    func refreshScreenCaptureAccess() {
+        hasScreenCaptureAccess = CGPreflightScreenCaptureAccess()
+        if hasScreenCaptureAccess { screenCaptureHint = nil }
+    }
+
+    func requestScreenCaptureAccess() {
+        stopRecording()
+        let accessGranted = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
+        refreshScreenCaptureAccess()
+        guard !hasScreenCaptureAccess else { return }
+        if accessGranted {
+            screenCaptureHint = "请重新打开 YCapture，让屏幕录制权限生效。"
+        } else {
+            openScreenCaptureSettings()
+        }
+    }
+
+    func openScreenCaptureSettings() {
+        stopRecording()
+        screenCaptureHint = "请在系统设置中为 YCapture 开启屏幕录制权限，再按系统提示重新打开应用。"
+        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
+        if !NSWorkspace.shared.open(url) {
+            message = "请在系统设置的「隐私与安全性」中找到「屏幕录制」或「屏幕与系统音频录制」，为 YCapture 开启权限。"
+        }
+    }
+
     func setAutoDownloadUpdates(_ enable: Bool) {
         AppPreferences.autoDownloadUpdates = enable
         autoDownloadUpdates = enable
@@ -127,37 +176,181 @@ private final class SettingsModel: ObservableObject {
     }
 }
 
-private enum SettingsPage { case general, tools, about }
+private enum SettingsPage: CaseIterable {
+    case general, tools, about
+
+    var title: String {
+        switch self {
+        case .general: "通用"
+        case .tools: "工具"
+        case .about: "关于"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .general: "slider.horizontal.3"
+        case .tools: "wrench.and.screwdriver"
+        case .about: "info.circle"
+        }
+    }
+}
+
+private enum SettingsPalette {
+    static let window = adaptive(light: 0xf2f2f5, dark: 0x1e1e21)
+    static let toolbar = adaptive(light: 0xebebef, dark: 0x262629)
+    static let group = adaptive(light: 0xffffff, dark: 0x28282c)
+    static let divider = adaptive(light: 0xe2e2e8, dark: 0x3a3a3f)
+    static let text = adaptive(light: 0x222328, dark: 0xf3f3f6)
+    static let secondaryText = adaptive(light: 0x5d6069, dark: 0xaaaab4)
+    static let accent = adaptive(light: 0x1666c0, dark: 0x70b2fb)
+    static let selection = adaptive(light: 0xdce9f8, dark: 0x263a53)
+    static let switchOn = adaptive(light: 0x126bcf, dark: 0x338be8)
+    static let switchOff = adaptive(light: 0x9b9da7, dark: 0x5b5d66)
+    static let authorized = adaptive(light: 0x237444, dark: 0x8bd6a6)
+
+    private static func adaptive(light: UInt32, dark: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let value = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: CGFloat((value >> 16) & 0xff) / 255,
+                           green: CGFloat((value >> 8) & 0xff) / 255,
+                           blue: CGFloat(value & 0xff) / 255, alpha: 1)
+        })
+    }
+}
+
+private struct SettingsDivider: View {
+    var body: some View { Divider().overlay(SettingsPalette.divider) }
+}
+
+private struct SettingsSwitchStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            Capsule()
+                .fill(configuration.isOn ? SettingsPalette.switchOn : SettingsPalette.switchOff)
+                .frame(width: 44, height: 20)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Capsule()
+                        .fill(.white)
+                        .frame(width: 25, height: 16)
+                        .padding(2)
+                }
+                .opacity(isEnabled ? 1 : 0.45)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: configuration.isOn)
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+                .toggleStyle(.switch)
+        }
+    }
+}
+
+private struct SettingsGroup<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(SettingsPalette.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.leading, 2)
+            VStack(spacing: 0) { content }
+                .padding(.horizontal, 11)
+                .background(SettingsPalette.group, in: RoundedRectangle(cornerRadius: 9))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9)
+                        .strokeBorder(SettingsPalette.divider)
+                        .allowsHitTesting(false)
+                }
+        }
+    }
+}
+
+private struct SettingsRow<Controls: View>: View {
+    let title: String
+    var detail: String? = nil
+    var isFileValue = false
+    @ViewBuilder let controls: Controls
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.callout)
+                if let detail {
+                    Text(detail)
+                        .font(isFileValue ? .system(.caption, design: .monospaced) : .caption)
+                        .foregroundStyle(SettingsPalette.secondaryText)
+                        .lineLimit(isFileValue ? 1 : nil)
+                        .truncationMode(.middle)
+                        .help(detail)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) { controls }
+                .fixedSize(horizontal: true, vertical: false)
+                .controlSize(.small)
+        }
+        .padding(.vertical, 6)
+        .frame(minHeight: 36)
+    }
+}
 
 private struct SettingsView: View {
+    static let size = CGSize(width: 560, height: 500)
     @ObservedObject var model: SettingsModel
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("设置页面", selection: $model.page) {
-                Label("通用", systemImage: "gearshape").tag(SettingsPage.general)
-                Label("工具", systemImage: "wrench.and.screwdriver").tag(SettingsPage.tools)
-                Label("关于", systemImage: "info.circle").tag(SettingsPage.about)
+            HStack(spacing: 4) {
+                ForEach(SettingsPage.allCases, id: \.self) { page in
+                    Button { model.page = page } label: {
+                        Label(page.title, systemImage: page.icon)
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(model.page == page ? SettingsPalette.accent : SettingsPalette.secondaryText)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(
+                                model.page == page ? SettingsPalette.selection : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 6)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(model.page == page ? .isSelected : [])
+                }
+                Spacer(minLength: 0)
             }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .frame(width: 300)
-            .padding(.vertical, 14)
-            Divider()
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(SettingsPalette.toolbar)
+            SettingsDivider()
 
             Group {
                 switch model.page {
-                case .general: general
-                case .tools: tools
-                case .about: about
+                case .general:
+                    ScrollView { general }
+                case .tools:
+                    ScrollView { tools }
+                case .about:
+                    about
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 560, height: 380)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .tint(Color(nsColor: .yuCapAccent))
+        .frame(width: Self.size.width, height: Self.size.height)
+        .foregroundStyle(SettingsPalette.text)
+        .background(SettingsPalette.window)
+        .tint(SettingsPalette.accent)
         .onChange(of: model.page) { _, _ in model.stopRecording() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshScreenCaptureAccess()
+        }
         .sheet(isPresented: $model.showsTemplate) {
             NameTemplateView(template: model.template, save: model.saveTemplate)
         }
@@ -169,127 +362,130 @@ private struct SettingsView: View {
     }
 
     private var general: some View {
-        VStack(spacing: 15) {
-            HStack {
-                Toggle("登录时启动", isOn: Binding(
-                    get: { model.loginStatus == .enabled || model.loginStatus == .requiresApproval },
-                    set: { model.setLoginItem($0) }
+        VStack(alignment: .leading, spacing: 12) {
+            SettingsGroup(title: "截图") {
+                SettingsRow(title: "截图快捷键") {
+                    Button(model.recording ? "按下新快捷键…" : model.shortcut.title) { model.recordShortcut() }
+                        .monospaced()
+                    Button("恢复默认") { model.applyShortcut(.standard) }
+                        .buttonStyle(.borderless)
+                        .disabled(model.shortcut == .standard || model.recording)
+                }
+                SettingsDivider()
+                screenCapturePermission
+            }
+            SettingsGroup(title: "保存") {
+                SettingsRow(title: "默认保存位置",
+                            detail: model.folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~", options: [.anchored]),
+                            isFileValue: true) {
+                    Button("选择…") { model.chooseFolder() }
+                }
+                SettingsDivider()
+                toggleRow("每次询问保存位置", isOn: Binding(
+                    get: { model.confirmSaveLocation }, set: model.setConfirmSaveLocation
                 ))
-                .toggleStyle(.checkbox)
-                Spacer()
-                if model.loginStatus == .requiresApproval {
-                    Button("前往系统设置") { SMAppService.openSystemSettingsLoginItems() }
+                SettingsDivider()
+                SettingsRow(title: "文件名称", detail: model.template.baseName(for: Date()) + ".png", isFileValue: true) {
+                    Button("自定义…") {
+                        model.stopRecording()
+                        model.showsTemplate = true
+                    }
                 }
             }
-            HStack {
-                Toggle("自动下载更新", isOn: Binding(
-                    get: { model.autoDownloadUpdates },
-                    set: { model.setAutoDownloadUpdates($0) }
-                ))
-                .toggleStyle(.checkbox)
-                Spacer()
-                Text("每小时检查一次")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            HStack {
-                Text("截图快捷键")
-                Spacer()
-                Button(model.recording ? "按下新快捷键…" : model.shortcut.title) { model.recordShortcut() }
-                    .monospaced()
-                    .frame(minWidth: 100)
-                Button("恢复默认") { model.applyShortcut(.standard) }
-                    .disabled(model.shortcut == .standard || model.recording)
-            }
-            Divider().padding(.vertical, 3)
-            HStack {
-                Text("默认保存位置")
-                Spacer()
-                Text(model.folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~", options: [.anchored]))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .foregroundStyle(.secondary)
-                    .help(model.folder.path)
-                Button("选择…") { model.chooseFolder() }
-            }
-            HStack(alignment: .top) {
-                Text("文件名称")
-                Spacer()
-                Text(model.template.baseName(for: Date()) + ".png")
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .foregroundStyle(.secondary)
-                    .monospaced()
-                Button("自定义…") {
-                    model.stopRecording()
-                    model.showsTemplate = true
+            SettingsGroup(title: "应用") {
+                SettingsRow(title: "登录时启动") {
+                    if model.loginStatus == .requiresApproval {
+                        Button("前往系统设置") { SMAppService.openSystemSettingsLoginItems() }
+                    }
+                    settingsSwitch("登录时启动", isOn: Binding(
+                        get: { model.loginStatus == .enabled || model.loginStatus == .requiresApproval },
+                        set: { model.setLoginItem($0) }
+                    ))
                 }
+                SettingsDivider()
+                toggleRow("显示菜单栏图标", detail: model.showMenuBarIcon ? nil : "从「应用程序」再次打开 YCapture 可进入设置。",
+                          isOn: Binding(get: { model.showMenuBarIcon }, set: model.setMenuBarIcon))
+                SettingsDivider()
+                toggleRow("自动下载更新", detail: "每小时检查一次", isOn: Binding(
+                    get: { model.autoDownloadUpdates }, set: model.setAutoDownloadUpdates
+                ))
             }
-            Spacer(minLength: 0)
         }
-        .padding(24)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+    }
+
+    private func toggleRow(_ title: String, detail: String? = nil, isOn: Binding<Bool>) -> some View {
+        SettingsRow(title: title, detail: detail) { settingsSwitch(title, isOn: isOn) }
+    }
+
+    private func settingsSwitch(_ title: String, isOn: Binding<Bool>) -> some View {
+        Toggle(title, isOn: isOn)
+            .toggleStyle(SettingsSwitchStyle())
+            .accessibilityLabel(Text(title))
+            .labelsHidden()
+    }
+
+    private var screenCapturePermission: some View {
+        let detail = model.screenCaptureHint ?? "未授权 · 区域、窗口和滚动截图需要读取屏幕画面。"
+        return SettingsRow(title: "屏幕录制权限", detail: model.hasScreenCaptureAccess ? nil : detail) {
+            if model.hasScreenCaptureAccess {
+                Label("已授权", systemImage: "checkmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(SettingsPalette.authorized)
+            } else {
+                Button("请求授权") { model.requestScreenCaptureAccess() }
+                Button("打开系统设置…") { model.openScreenCaptureSettings() }
+                    .buttonStyle(.borderless)
+            }
+        }
     }
 
     private var tools: some View {
-        ScrollView {
-            VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
+            SettingsGroup(title: "绘制与标注") {
                 ForEach(DrawingTool.allCases, id: \.self) { tool in
+                    if tool != DrawingTool.allCases.first { SettingsDivider() }
                     toolRow(image: tool.toolbarImage, name: tool.label, summary: tool.summary,
                             shortcut: tool.shortcut.uppercased())
-                    Divider().padding(.leading, 40)
                 }
-                toolRow(image: ToolbarIcon.scrollCapture.image, name: "滚动截图",
-                        summary: "纵向或横向滚动，将选区内的画面拼接成长图")
-                Divider().padding(.leading, 40)
-                toolRow(image: ToolbarIcon.airDrop.image, name: "隔空投送",
-                        summary: "将截图发送给附近的 Apple 设备")
-
-                Text("标注时按 V 或再次点击当前工具退出绘制 · ⌘Z 撤销 · ⇧⌘Z 重做")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 12)
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 14)
+            SettingsGroup(title: "截图与分享") {
+                toolRow(image: ToolbarIcon.scrollCapture.image, name: "滚动截图",
+                        summary: "纵向或横向滚动，将选区内的画面拼接成长图",
+                        shortcut: EditorActionShortcut.scrollCapture.label)
+                SettingsDivider()
+                toolRow(image: ToolbarIcon.airDrop.image, name: "隔空投送",
+                        summary: "将截图发送给附近的 Apple 设备",
+                        shortcut: EditorActionShortcut.airDrop.label)
+            }
+            Text("按 V 或再次点击当前工具退出绘制 · ⌘Z 撤销 · ⇧⌘Z 重做")
+                .font(.caption)
+                .foregroundStyle(SettingsPalette.secondaryText)
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
     }
 
-    private func toolRow(image: NSImage, name: String, summary: String, shortcut: String? = nil) -> some View {
-        HStack(spacing: 12) {
+    private func toolRow(image: NSImage, name: String, summary: String, shortcut: String) -> some View {
+        HStack(spacing: 10) {
             Image(nsImage: image)
                 .renderingMode(.template)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 16, height: 16)
-                .foregroundStyle(.primary)
-                .frame(width: 28, height: 28)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                .foregroundStyle(SettingsPalette.secondaryText)
+                .frame(width: 22)
+                .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name)
-                    .font(.system(size: 13, weight: .medium))
-                Text(summary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer(minLength: 12)
-
-            if let shortcut {
+            SettingsRow(title: name, detail: summary) {
                 Text(shortcut)
                     .font(.system(.callout, design: .monospaced).weight(.medium))
-                    .foregroundStyle(.primary)
                     .padding(.horizontal, 6)
                     .frame(minWidth: 24, minHeight: 22)
                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5)
-                            .stroke(Color.primary.opacity(0.12), lineWidth: 0.5)
-                    )
             }
         }
-        .padding(.vertical, 8)
     }
 
     private var about: some View {
@@ -297,22 +493,19 @@ private struct SettingsView: View {
             Image(nsImage: AppInfo.logo)
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 104, height: 104)
+                .frame(width: 88, height: 88)
                 .accessibilityHidden(true)
             Text(AppInfo.name)
-                .font(.system(size: 24, weight: .semibold))
+                .font(.system(size: 22, weight: .semibold))
             Text(AppInfo.versionLabel)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SettingsPalette.secondaryText)
                 .monospacedDigit()
-            Text("macOS 截图与标注")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .padding(.top, 3)
             Link(destination: AppInfo.repositoryURL) {
                 Label("支持与反馈", systemImage: "arrow.up.right.square")
             }
             .padding(.top, 8)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -320,9 +513,23 @@ private enum NameDrag { case existing(UUID), token(NameToken) }
 
 private final class EditableNameTemplate: ObservableObject {
     @Published var draft: NameTemplate
+    @Published var tokenGroup = NameTokenGroup.date
+    @Published var appendedPart: UUID?
     var drag: NameDrag?
 
     init(_ draft: NameTemplate) { self.draft = draft }
+}
+
+private enum NameTokenGroup: String, CaseIterable {
+    case date = "日期"
+    case time = "时间"
+
+    var tokens: [NameToken] {
+        switch self {
+        case .date: [.year, .shortYear, .month, .unpaddedMonth, .monthName, .shortMonthName, .day, .unpaddedDay]
+        case .time: [.hour, .unpaddedHour, .minute, .unpaddedMinute, .second, .unpaddedSecond]
+        }
+    }
 }
 
 private struct NameTemplateView: View {
@@ -341,72 +548,172 @@ private struct NameTemplateView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("自定义文件名称").font(.headline)
-            ScrollView(.horizontal) {
-                HStack(spacing: 5) {
-                    ForEach($editor.draft.parts) { $part in
-                        HStack(spacing: 3) {
-                            if part.token == .text {
-                                TextField("文本", text: $part.text)
-                                    .textFieldStyle(.plain)
-                                    .frame(width: CGFloat(max(12, min(135, part.text.count * 8 + 4))))
-                            } else {
-                                Text(sample(part.token)).monospacedDigit()
-                            }
-                            if part.token != .text {
-                                Button {
-                                    draft.parts.removeAll { $0.id == part.id }
-                                } label: {
-                                    Image(systemName: "xmark").font(.system(size: 7, weight: .semibold))
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("移除\(part.token.label)")
-                            }
-                        }
-                        .padding(.vertical, 5)
-                        .padding(.horizontal, part.token == .text ? 2 : 6)
-                        .foregroundStyle(part.token == .text ? Color.primary : Color.white)
-                        .background(part.token == .text ? Color.clear : Color(nsColor: .yuCapAccent),
-                                    in: RoundedRectangle(cornerRadius: 5))
-                        .help(part.token.label)
-                        .contextMenu {
-                            Button("移除", role: .destructive) { draft.parts.removeAll { $0.id == part.id } }
-                        }
-                        .onDrag { provider(.existing(part.id)) }
-                        .onDrop(of: [.plainText], isTargeted: nil) { _ in receive(before: part.id) }
-                    }
-                    if draft.parts.isEmpty { Text("添加文本或日期元素").foregroundStyle(.secondary) }
-                    Spacer(minLength: 10)
-                }
-                .padding(9)
-            }
-            .frame(height: 44)
-            .onDrop(of: [.plainText], isTargeted: nil) { _ in receive(before: nil) }
-            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
+        VStack(spacing: 0) {
+            Text("自定义文件名称")
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            SettingsDivider()
 
+            ScrollView {
+                VStack(alignment: .leading, spacing: 13) {
+                    preview
+                    template
+                    palette
+                    fileOptions
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+
+            SettingsDivider()
+            HStack(spacing: 8) {
+                Button("重置") {
+                    draft = .standard
+                    editor.tokenGroup = .date
+                }
+                .buttonStyle(.borderless)
+                Spacer()
+                Button("取消", role: .cancel) { dismiss() }
+                Button("保存") {
+                    save(templateForSave)
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+        }
+        .frame(width: 540, height: 480)
+        .foregroundStyle(SettingsPalette.text)
+        .background(SettingsPalette.window)
+        .tint(SettingsPalette.accent)
+    }
+
+    private var templateForSave: NameTemplate { draft.parts.isEmpty ? .standard : draft }
+
+    private var preview: some View {
+        SettingsGroup(title: "文件名预览") {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text("预览  \(draft.baseName(for: context.date)).png")
+                let filename = templateForSave.baseName(for: context.date) + ".png"
+                Text(filename)
                     .font(.system(.callout, design: .monospaced))
-                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(filename)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 9)
             }
+        }
+    }
 
-            Divider()
-            Text("点击添加，也可拖动元素或调整顺序").font(.callout).foregroundStyle(.secondary)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7, alignment: .leading), count: 4),
-                      alignment: .leading, spacing: 7) {
-                ForEach(NameToken.allCases, id: \.self) { token in
-                    Button(token.label) { insert(token, before: nil) }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .onDrag { provider(.token(token)) }
+    private var template: some View {
+        SettingsGroup(title: "文件名模板") {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 5) {
+                        ForEach($editor.draft.parts) { $part in
+                            templatePart($part)
+                                .id(part.id)
+                        }
+                        if draft.parts.isEmpty {
+                            Text("添加文本、日期或时间")
+                                .font(.caption)
+                                .foregroundStyle(SettingsPalette.secondaryText)
+                        }
+                        Spacer(minLength: 12)
+                    }
+                    .padding(.vertical, 7)
+                }
+                .onChange(of: editor.appendedPart) { _, part in
+                    if let part { proxy.scrollTo(part, anchor: .trailing) }
                 }
             }
+            .frame(minHeight: 40)
+            .onDrop(of: [.plainText], isTargeted: nil) { _ in receive(before: nil) }
+        }
+    }
 
+    private func templatePart(_ binding: Binding<NamePart>) -> some View {
+        let part = binding.wrappedValue
+        return HStack(spacing: 4) {
+            if part.token == .text {
+                TextField("文本", text: binding.text)
+                    .textFieldStyle(.plain)
+                    .font(.system(.caption, design: .monospaced))
+                    .frame(width: CGFloat(max(18, min(135, part.text.count * 8 + 4))))
+            } else {
+                Text(part.token.label)
+                    .font(.caption.weight(.medium))
+                    .fixedSize()
+            }
+            Button { draft.parts.removeAll { $0.id == part.id } } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .semibold))
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(SettingsPalette.secondaryText)
+            .accessibilityLabel(part.token == .text ? "移除文本" : "移除\(part.token.label)")
+        }
+        .padding(.vertical, 4)
+        .padding(.leading, 7)
+        .padding(.trailing, 3)
+        .background(Color.primary.opacity(part.token == .text ? 0.05 : 0.075),
+                    in: RoundedRectangle(cornerRadius: 5))
+        .help(part.token.label)
+        .contextMenu {
+            Button("移除", role: .destructive) { draft.parts.removeAll { $0.id == part.id } }
+        }
+        .onDrag { provider(.existing(part.id)) }
+        .onDrop(of: [.plainText], isTargeted: nil) { _ in receive(before: part.id) }
+    }
+
+    private var palette: some View {
+        SettingsGroup(title: "添加元素") {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    tokenButton(.text)
+                    Spacer(minLength: 8)
+                    Picker("元素类别", selection: $editor.tokenGroup) {
+                        ForEach(NameTokenGroup.allCases, id: \.self) { group in
+                            Text(group.rawValue).tag(group)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 128)
+                }
+
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .leading), count: 4),
+                          alignment: .leading, spacing: 5) {
+                    ForEach(editor.tokenGroup.tokens, id: \.self) { token in tokenButton(token) }
+                }
+                .frame(minHeight: 45, alignment: .top)
+
+                Text("点击或拖入模板添加，拖动模板内的元素可调整顺序。")
+                    .font(.caption)
+                    .foregroundStyle(SettingsPalette.secondaryText)
+            }
+            .controlSize(.small)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func tokenButton(_ token: NameToken) -> some View {
+        Button(token.label) { insert(token, before: nil) }
+            .buttonStyle(.bordered)
+            .onDrag { provider(.token(token)) }
+    }
+
+    private var fileOptions: some View {
+        SettingsGroup(title: "格式选项") {
             if draft.parts.contains(where: { $0.token.isMonthName }) {
-                HStack(spacing: 18) {
+                SettingsRow(title: "月份名称") {
                     Picker("月份名称", selection: Binding(
                         get: { draft.monthLanguage ?? .english }, set: { draft.monthLanguage = $0 }
                     )) {
@@ -414,6 +721,7 @@ private struct NameTemplateView: View {
                             Text(language.label).tag(language)
                         }
                     }
+                    .labelsHidden()
                     Picker("大小写", selection: Binding(
                         get: { draft.monthLetterCase ?? .natural }, set: { draft.monthLetterCase = $0 }
                     )) {
@@ -421,35 +729,20 @@ private struct NameTemplateView: View {
                             Text(casing.label).tag(casing)
                         }
                     }
+                    .labelsHidden()
                 }
+                SettingsDivider()
             }
-            Divider()
-            Picker("重名时追加序号", selection: $editor.draft.duplicate) {
-                ForEach(DuplicateName.allCases, id: \.self) { value in
-                    Text(value.suffix(1).trimmingCharacters(in: .whitespaces)).tag(value)
+            SettingsRow(title: "重名时追加序号") {
+                Picker("重名时追加序号", selection: $editor.draft.duplicate) {
+                    ForEach(DuplicateName.allCases, id: \.self) { value in
+                        Text(value.suffix(1).trimmingCharacters(in: .whitespaces)).tag(value)
+                    }
                 }
-            }
-            .pickerStyle(.segmented)
-            HStack {
-                Button("重置") { draft = .standard }
-                Spacer()
-                Button("取消", role: .cancel) { dismiss() }
-                Button("保存") {
-                    save(draft.parts.isEmpty ? .standard : draft)
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
+                .labelsHidden()
+                .pickerStyle(.menu)
             }
         }
-        .frame(width: 507)
-        .padding(22)
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    private func sample(_ token: NameToken) -> String {
-        NameTemplate(parts: [.init(token: token)], monthLanguage: draft.monthLanguage,
-                     monthLetterCase: draft.monthLetterCase).baseName(for: Date())
     }
 
     private func provider(_ value: NameDrag) -> NSItemProvider {
@@ -459,7 +752,9 @@ private struct NameTemplateView: View {
 
     private func insert(_ token: NameToken, before: UUID?) {
         let index = before.flatMap { id in draft.parts.firstIndex { $0.id == id } } ?? draft.parts.count
-        draft.parts.insert(NamePart(token: token, text: token == .text ? "_" : ""), at: index)
+        let part = NamePart(token: token, text: token == .text ? "_" : "")
+        draft.parts.insert(part, at: index)
+        if before == nil { editor.appendedPart = part.id }
     }
 
     private func receive(before target: UUID?) -> Bool {
