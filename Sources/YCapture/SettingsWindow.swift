@@ -6,9 +6,16 @@ import UniformTypeIdentifiers
 @MainActor
 final class SettingsWindow: NSWindowController, NSWindowDelegate {
     private let model: SettingsModel
-    var isRecordingShortcut: Bool { model.recording }
+    func handleRecordedHotkey(_ action: ShortcutAction) -> Bool {
+        guard let target = model.recording else { return false }
+        if window?.isKeyWindow == true, let value = action.shortcut {
+            model.stopRecording()
+            model.applyShortcut(value, to: target)
+        }
+        return true
+    }
 
-    init(updateShortcut: @escaping (CaptureShortcut) -> Bool, onMenuBarIconChange: @escaping (Bool) -> Void,
+    init(updateShortcut: @escaping (ShortcutAction, CaptureShortcut?) -> Bool, onMenuBarIconChange: @escaping (Bool) -> Void,
          onAutoUpdateChange: @escaping (Bool) -> Void) {
         model = SettingsModel(updateShortcut: updateShortcut, onMenuBarIconChange: onMenuBarIconChange,
                               onAutoUpdateChange: onAutoUpdateChange)
@@ -37,6 +44,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) { model.refreshScreenCaptureAccess() }
 
+    func windowDidResignKey(_ notification: Notification) { stopKeyboardCapture() }
+
     func windowWillClose(_ notification: Notification) { stopKeyboardCapture() }
 }
 
@@ -51,26 +60,29 @@ private final class SettingsModel: ObservableObject {
     @Published private(set) var hasScreenCaptureAccess = CGPreflightScreenCaptureAccess()
     @Published private(set) var screenCaptureHint: String?
     @Published private(set) var autoDownloadUpdates = AppPreferences.autoDownloadUpdates
-    @Published private(set) var recording = false
+    @Published private(set) var recording: ShortcutAction?
+    @Published private(set) var historyShortcut = AppPreferences.historyShortcut
+    @Published var showsRetention = false
     @Published var message: String?
     @Published var page = SettingsPage.general
     @Published var showsTemplate = false
     weak var window: NSWindow?
-    private let updateShortcut: (CaptureShortcut) -> Bool
+    private let updateShortcut: (ShortcutAction, CaptureShortcut?) -> Bool
     private let onMenuBarIconChange: (Bool) -> Void
     private let onAutoUpdateChange: (Bool) -> Void
     private var monitor: Any?
 
-    init(updateShortcut: @escaping (CaptureShortcut) -> Bool, onMenuBarIconChange: @escaping (Bool) -> Void,
+    init(updateShortcut: @escaping (ShortcutAction, CaptureShortcut?) -> Bool, onMenuBarIconChange: @escaping (Bool) -> Void,
          onAutoUpdateChange: @escaping (Bool) -> Void) {
         self.updateShortcut = updateShortcut
         self.onMenuBarIconChange = onMenuBarIconChange
         self.onAutoUpdateChange = onAutoUpdateChange
     }
 
-    func recordShortcut() {
-        if recording { stopRecording(); return }
-        recording = true
+    func recordShortcut(_ action: ShortcutAction) {
+        if recording != nil { stopRecording(); return }
+        window?.makeFirstResponder(nil)
+        recording = action
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === self.window else { return event }
             if event.keyCode == 53 {
@@ -79,7 +91,7 @@ private final class SettingsModel: ObservableObject {
             }
             guard let shortcut = CaptureShortcut(event: event) else { NSSound.beep(); return nil }
             self.stopRecording()
-            self.applyShortcut(shortcut)
+            self.applyShortcut(shortcut, to: action)
             return nil
         }
     }
@@ -87,15 +99,26 @@ private final class SettingsModel: ObservableObject {
     func stopRecording() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        recording = false
+        recording = nil
     }
 
-    func applyShortcut(_ value: CaptureShortcut) {
-        guard updateShortcut(value) else {
+    func clearHistoryShortcut() {
+        stopRecording()
+        if updateShortcut(.history, nil) { historyShortcut = nil }
+    }
+
+    func applyShortcut(_ value: CaptureShortcut, to action: ShortcutAction) {
+        let other = action == .capture ? historyShortcut : shortcut
+        if other?.keyCode == value.keyCode && other?.modifiers == value.modifiers {
+            message = "截图和历史记录不能使用相同的快捷键"
+            return
+        }
+        guard updateShortcut(action, value) else {
             message = "无法注册 \(value.title)。它可能已被其他应用或系统使用。"
             return
         }
-        shortcut = value
+        if action == .capture { shortcut = value }
+        else { historyShortcut = value }
     }
 
     func chooseFolder() {
@@ -177,12 +200,13 @@ private final class SettingsModel: ObservableObject {
 }
 
 private enum SettingsPage: CaseIterable {
-    case general, tools, about
+    case general, tools, history, about
 
     var title: String {
         switch self {
         case .general: "通用"
         case .tools: "工具"
+        case .history: "截图历史"
         case .about: "关于"
         }
     }
@@ -191,6 +215,7 @@ private enum SettingsPage: CaseIterable {
         switch self {
         case .general: "slider.horizontal.3"
         case .tools: "wrench.and.screwdriver"
+        case .history: "clock.arrow.circlepath"
         case .about: "info.circle"
         }
     }
@@ -301,9 +326,127 @@ private struct SettingsRow<Controls: View>: View {
     }
 }
 
+private struct HistoryNumberField: View {
+    let title: String
+    let unit: String
+    let range: ClosedRange<Int>
+    @Binding var value: Int
+
+    // Never prune history for the intermediate "1" or "10" while typing "100".
+    private final class Draft: ObservableObject {
+        @Published var text: String?
+    }
+    @StateObject private var draft = Draft()
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        TextField(title, text: Binding(
+            get: { draft.text ?? String(value) },
+            set: { draft.text = $0 }
+        ))
+        .labelsHidden()
+        .textFieldStyle(.roundedBorder)
+        .multilineTextAlignment(.trailing)
+        .monospacedDigit()
+        .frame(width: 54)
+        .focused($editing)
+        .onSubmit { commit() }
+        .onChange(of: editing) { _, active in
+            if !active { commit() }
+        }
+        .onExitCommand { draft.text = nil; editing = false }
+        .help("输入 \(range.lowerBound)–\(range.upperBound) \(unit)")
+        Text(unit)
+        Stepper(title, value: $value, in: range)
+            .labelsHidden()
+            .onChange(of: value) { _, _ in draft.text = nil }
+    }
+
+    private func commit() {
+        guard let text = draft.text else { return }
+        draft.text = nil
+        guard let number = Int(text.trimmingCharacters(in: .whitespaces)), range.contains(number) else {
+            NSSound.beep()
+            return
+        }
+        if value != number { value = number }
+    }
+}
+
+private struct HistoryDisplayOption: View {
+    let notch: Bool
+    @Binding var selection: Bool
+    private var selected: Bool { selection == notch }
+    private var title: String { notch ? "刘海" : "窗口" }
+
+    var body: some View {
+        Button { selection = notch } label: {
+            VStack(spacing: 4) {
+                ZStack(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(LinearGradient(colors: [Color.indigo, Color.cyan.opacity(0.78)],
+                                             startPoint: .bottomLeading, endPoint: .topTrailing))
+                    Rectangle().fill(.white.opacity(0.32)).frame(height: 5)
+                    if !notch {
+                        Circle().fill(.white).frame(width: 3, height: 3).offset(x: 28, y: 1)
+                    }
+                    VStack(spacing: 2) {
+                        if !notch {
+                            HStack(spacing: 1.5) {
+                                ForEach([Color.red, .orange, .green], id: \.self) { color in
+                                    Circle().fill(color).frame(width: 2.5, height: 2.5)
+                                }
+                                Spacer()
+                            }.frame(width: 42)
+                        }
+                        ForEach(0..<(notch ? 1 : 2), id: \.self) { row in
+                            HStack(spacing: 2) {
+                                ForEach(0..<3, id: \.self) { column in
+                                    RoundedRectangle(cornerRadius: 1.5)
+                                        .fill([Color.teal, .orange, .indigo, .pink][row + column].gradient)
+                                        .frame(width: notch ? 15 : 13, height: notch ? 11 : 7)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.top, notch ? 6 : 3)
+                    .padding(.bottom, 4)
+                    .background(notch ? Color.black : Color.white,
+                                in: UnevenRoundedRectangle(topLeadingRadius: notch ? 0 : 3,
+                                                           bottomLeadingRadius: 4, bottomTrailingRadius: 4,
+                                                           topTrailingRadius: notch ? 0 : 3))
+                    .shadow(color: .black.opacity(0.22), radius: 2, y: 1)
+                    .offset(y: notch ? 0 : 8)
+                }
+                .frame(width: 76, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .accessibilityHidden(true)
+                HStack(spacing: 4) {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    Text(title)
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(selected ? SettingsPalette.accent : SettingsPalette.secondaryText)
+            }
+            .padding(6)
+            .background(selected ? SettingsPalette.selection : SettingsPalette.window, in: RoundedRectangle(cornerRadius: 7))
+            .overlay {
+                RoundedRectangle(cornerRadius: 7)
+                    .strokeBorder(selected ? SettingsPalette.accent : SettingsPalette.divider, lineWidth: selected ? 1.5 : 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 private struct SettingsView: View {
     static let size = CGSize(width: 560, height: 500)
     @ObservedObject var model: SettingsModel
+    @ObservedObject private var history = ScreenshotHistory.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -337,6 +480,8 @@ private struct SettingsView: View {
                     ScrollView { general }
                 case .tools:
                     ScrollView { tools }
+                case .history:
+                    ScrollView { historySettings }
                 case .about:
                     about
                 }
@@ -351,6 +496,9 @@ private struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshScreenCaptureAccess()
         }
+        .sheet(isPresented: $model.showsRetention) {
+            RetentionSettings(history: history)
+        }
         .sheet(isPresented: $model.showsTemplate) {
             NameTemplateView(template: model.template, save: model.saveTemplate)
         }
@@ -361,15 +509,84 @@ private struct SettingsView: View {
         }
     }
 
+    private var historySettings: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SettingsGroup(title: "浮动缩略图") {
+                toggleRow("截图后显示缩略图", isOn: $history.previewEnabled)
+                if history.previewEnabled {
+                    SettingsDivider()
+                    SettingsRow(title: "显示位置") {
+                        Picker("显示位置", selection: $history.corner) {
+                            ForEach(PreviewCorner.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.labelsHidden()
+                    }
+                    SettingsDivider()
+                    SettingsRow(title: "持续时间") {
+                        HistoryNumberField(title: "持续时间", unit: "秒", range: 1...30, value: $history.seconds)
+                    }
+                }
+            }
+            SettingsGroup(title: "截图历史") {
+                SettingsRow(title: "历史记录快捷键") {
+                    Button(model.recording == .history ? "按下新快捷键…" : model.historyShortcut?.title ?? "设置快捷键") {
+                        model.recordShortcut(.history)
+                    }.monospaced()
+                    if model.historyShortcut != nil {
+                        Button("清除") { model.clearHistoryShortcut() }.buttonStyle(.borderless)
+                    }
+                }
+                SettingsDivider()
+                toggleRow("缓存截图", detail: history.enabled ? "仅缓存在本机" : "已停止新增，已有截图仍按原规则清理", isOn: $history.enabled)
+                if history.enabled {
+                    SettingsDivider()
+                    SettingsRow(title: "缓存数量", detail: "超过上限时自动删除最早的截图") {
+                        HistoryNumberField(title: "缓存数量", unit: "张", range: 1...200, value: $history.limit)
+                    }
+                    SettingsDivider()
+                    SettingsRow(title: "自动清理") {
+                        Text(history.retention.enabled ? "保留 \(history.retention.amount) \(history.retention.unit.label)" : "已关闭")
+                            .foregroundStyle(SettingsPalette.secondaryText)
+                        Button("设置…") {
+                            model.stopRecording()
+                            model.showsRetention = true
+                        }
+                    }
+                    SettingsDivider()
+                    SettingsRow(title: "展示方式", detail: history.notch
+                                ? "在屏幕顶部展开，无刘海时可从菜单栏打开"
+                                : "从菜单栏的「历史记录」打开独立窗口") {
+                        HistoryDisplayOption(notch: false, selection: $history.notch)
+                        HistoryDisplayOption(notch: true, selection: $history.notch)
+                    }
+                    if history.notch {
+                        SettingsDivider()
+                        SettingsRow(title: "刘海展开方式") {
+                            Picker("刘海展开方式", selection: $history.hover) {
+                                Text("悬停").tag(true)
+                                Text("单击").tag(false)
+                            }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                        }
+                    }
+                    SettingsDivider()
+                    SettingsRow(title: "已缓存 \(history.entries.count) 张", detail: history.failure) {
+                        Button("查看历史记录") { history.showWindow() }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+    }
+
     private var general: some View {
         VStack(alignment: .leading, spacing: 12) {
             SettingsGroup(title: "截图") {
                 SettingsRow(title: "截图快捷键") {
-                    Button(model.recording ? "按下新快捷键…" : model.shortcut.title) { model.recordShortcut() }
+                    Button(model.recording == .capture ? "按下新快捷键…" : model.shortcut.title) { model.recordShortcut(.capture) }
                         .monospaced()
-                    Button("恢复默认") { model.applyShortcut(.standard) }
+                    Button("恢复默认") { model.applyShortcut(.standard, to: .capture) }
                         .buttonStyle(.borderless)
-                        .disabled(model.shortcut == .standard || model.recording)
+                        .disabled(model.shortcut == .standard || model.recording != nil)
                 }
                 SettingsDivider()
                 screenCapturePermission
@@ -770,5 +987,73 @@ private struct NameTemplateView: View {
             }
         }
         return true
+    }
+}
+
+private struct RetentionSettings: View {
+    private final class Draft: ObservableObject {
+        @Published var enabled: Bool
+        @Published var amount: String
+        @Published var unit: HistoryRetention.Unit
+
+        init(_ rule: HistoryRetention) {
+            enabled = rule.enabled
+            amount = String(rule.amount)
+            unit = rule.unit
+        }
+
+        var rule: HistoryRetention? {
+            guard let value = Int(amount.trimmingCharacters(in: .whitespaces)), value > 0 else { return nil }
+            return HistoryRetention(enabled: enabled, amount: value, unit: unit)
+        }
+    }
+
+    @ObservedObject var history: ScreenshotHistory
+    @StateObject private var draft: Draft
+    @Environment(\.dismiss) private var dismiss
+
+    init(history: ScreenshotHistory) {
+        self.history = history
+        _draft = StateObject(wrappedValue: Draft(history.retention))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("自动清理").font(.headline)
+            SettingsRow(title: "自动清理过期截图") {
+                Toggle("自动清理", isOn: $draft.enabled).labelsHidden().toggleStyle(SettingsSwitchStyle())
+            }
+            SettingsDivider()
+            SettingsRow(title: "保留时长") {
+                TextField("时长", text: $draft.amount)
+                    .multilineTextAlignment(.trailing).frame(width: 64).monospacedDigit()
+                Picker("单位", selection: $draft.unit) {
+                    Text("小时").tag(HistoryRetention.Unit.hours)
+                    Text("天").tag(HistoryRetention.Unit.days)
+                }.labelsHidden().pickerStyle(.segmented).fixedSize()
+            }.disabled(!draft.enabled)
+            if draft.enabled {
+                if let rule = draft.rule {
+                    let now = Date()
+                    let count = history.entries.filter { rule.expired($0, at: now) }.count
+                    Text("保存后将立即清理 \(count) 张到期截图")
+                        .foregroundStyle(count > 0 ? Color.orange : SettingsPalette.secondaryText)
+                } else {
+                    Text("请输入大于 0 的整数").foregroundStyle(.orange)
+                }
+            }
+            Text("按截图时间计算，1 天为 24 小时。暂停缓存后仍会清理到期截图，不影响另行保存的文件")
+                .font(.caption).foregroundStyle(SettingsPalette.secondaryText).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("保存") {
+                    var rule = draft.rule ?? history.retention
+                    rule.enabled = draft.enabled
+                    history.retention = rule
+                    dismiss()
+                }.disabled(draft.enabled && draft.rule == nil).keyboardShortcut(.defaultAction)
+            }
+        }.padding(22).frame(width: 390)
     }
 }

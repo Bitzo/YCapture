@@ -37,6 +37,17 @@ enum AppInfo {
     }
 }
 
+enum ShortcutAction: UInt32, CaseIterable {
+    case capture = 1, history
+
+    var shortcut: CaptureShortcut? {
+        switch self {
+        case .capture: AppPreferences.shortcut
+        case .history: AppPreferences.historyShortcut
+        }
+    }
+}
+
 struct CaptureShortcut: Codable, Equatable {
     let keyCode: UInt32
     let modifiers: UInt32
@@ -247,6 +258,14 @@ enum AppPreferences {
     static var shortcut: CaptureShortcut {
         get { read(CaptureShortcut.self, "settings.captureShortcut") ?? .standard }
         set { write(newValue, "settings.captureShortcut") }
+    }
+
+    static var historyShortcut: CaptureShortcut? {
+        get { read(CaptureShortcut.self, "settings.historyShortcut") }
+        set {
+            if let newValue { write(newValue, "settings.historyShortcut") }
+            else { UserDefaults.standard.removeObject(forKey: "settings.historyShortcut") }
+        }
     }
 
     static var nameTemplate: NameTemplate {

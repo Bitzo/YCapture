@@ -16,9 +16,9 @@ import AppKit
     private var liveSource: CaptureSource?
     private var sampling: Task<Void, Never>?
     private var finishing = false
-    private var completion: ((Bool) -> Void)?
+    private var completion: ((Data?) -> Void)?
 
-    init(source: CaptureSource, region: CGRect, completion: @escaping (Bool) -> Void) {
+    init(source: CaptureSource, region: CGRect, completion: @escaping (Data?) -> Void) {
         self.source = source
         self.region = region
         self.completion = completion
@@ -268,16 +268,16 @@ import AppKit
                 self.status.stringValue = "复制失败，可以再次确认"
                 return
             }
-            self.stop(confirmed: true)
+            self.stop(data)
         }
     }
 
-    @objc private func goBack() { stop(confirmed: false) }
+    @objc private func goBack() { stop(nil) }
 
-    private func stop(confirmed: Bool) {
+    private func stop(_ data: Data?) {
         let callback = completion
         dismiss()
-        callback?(confirmed)
+        callback?(data)
     }
 }
 

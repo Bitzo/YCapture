@@ -17,7 +17,7 @@ struct CaptureSource {
                   filter: SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: includedWindows))
     }
 
-    func windowTargets(in content: SCShareableContent) -> [WindowCaptureTarget] {
+    func windowTargets(in content: SCShareableContent, notchID: CGWindowID? = nil) -> [WindowCaptureTarget] {
         let windows = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
         let displayBounds = CGDisplayBounds(display.displayID)
         let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
@@ -27,7 +27,7 @@ struct CaptureSource {
         return windowList.compactMap { info in
             guard let id = info[kCGWindowNumber as String] as? CGWindowID,
                   let window = windows[id],
-                  window.windowLayer == 0,
+                  window.windowLayer == 0 || id == notchID,
                   let owner = window.owningApplication,
                   owner.processID != ProcessInfo.processInfo.processIdentifier || includedOwnWindowIDs.contains(id),
                   (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,

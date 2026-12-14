@@ -3,17 +3,18 @@ import Carbon.HIToolbox
 import ScreenCaptureKit
 
 @MainActor final class YCaptureApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let history = ScreenshotHistory.shared
     private var item: NSStatusItem!
     private var selection: CaptureWindow?
     private var starting = false
     private var editors: [ScreenshotEditor] = []
     private var pins: [PinnedScreenshot] = []
-    private var hotkey: EventHotKeyRef?
-    private var captureMenuItem: NSMenuItem?
+    private var hotkeys: [ShortcutAction: EventHotKeyRef] = [:]
+    private var shortcutItems: [ShortcutAction: NSMenuItem] = [:]
     private var settingsWindow: SettingsWindow?
     private var handler: EventHandlerRef?
-    private lazy var updater = UpdateManager { [weak self] in self?.canPresentUpdatePrompt ?? false }
-    private var canPresentUpdatePrompt: Bool { !starting && selection == nil && editors.isEmpty }
+    private lazy var updater = UpdateManager { [weak self] in self?.captureIdle ?? false }
+    private var captureIdle: Bool { !starting && selection == nil && editors.isEmpty }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -22,7 +23,11 @@ import ScreenCaptureKit
         let menu = NSMenu()
         let capture = menu.addItem(withTitle: "截图", action: #selector(regionCapture), keyEquivalent: "")
         capture.target = self
-        captureMenuItem = capture
+        shortcutItems[.capture] = capture
+        let historyItem = menu.addItem(withTitle: "历史记录", action: #selector(showHistory), keyEquivalent: "")
+        historyItem.target = self
+        shortcutItems[.history] = historyItem
+        history.start()
         let settings = menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(.separator())
@@ -70,47 +75,59 @@ import ScreenCaptureKit
             var id = EventHotKeyID()
             let result = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                            nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
-            guard result == noErr, id.id == 1 else { return OSStatus(eventNotHandledErr) }
+            guard result == noErr, id.signature == 0x59554350, let action = ShortcutAction(rawValue: id.id) else { return OSStatus(eventNotHandledErr) }
             let delegate = Unmanaged<YCaptureApp>.fromOpaque(context).takeUnretainedValue()
             Task { @MainActor in
-                if delegate.settingsWindow?.isRecordingShortcut != true { delegate.beginCapture() }
+                if delegate.settingsWindow?.handleRecordedHotkey(action) == true { return }
+                switch action {
+                case .capture: delegate.beginCapture()
+                case .history:
+                    if delegate.captureIdle { delegate.showHistory() }
+                }
             }
             return noErr
         }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
         guard status == noErr else { item.button?.toolTip = "\(AppInfo.name) · 全局快捷键无法注册"; return }
-        _ = registerShortcut(AppPreferences.shortcut)
+        for action in ShortcutAction.allCases {
+            if let value = action.shortcut, !registerShortcut(action, value) {
+                item.button?.toolTip = "\(AppInfo.name) · 无法注册 \(value.title)"
+            }
+        }
     }
 
-    private func registerShortcut(_ value: CaptureShortcut) -> Bool {
-        guard handler != nil else { return false }
-        var reference: EventHotKeyRef?
-        let id = EventHotKeyID(signature: 0x59554350, id: 1)
-        let status = RegisterEventHotKey(value.keyCode, value.modifiers, id, GetApplicationEventTarget(), 0, &reference)
-        guard status == noErr, let reference else {
-            captureMenuItem?.keyEquivalent = ""
-            return false
+    private func registerShortcut(_ action: ShortcutAction, _ value: CaptureShortcut?) -> Bool {
+        if let value {
+            guard handler != nil else { return false }
+            var reference: EventHotKeyRef?
+            let id = EventHotKeyID(signature: 0x59554350, id: action.rawValue)
+            let status = RegisterEventHotKey(value.keyCode, value.modifiers, id, GetApplicationEventTarget(), 0, &reference)
+            guard status == noErr, let reference else { return false }
+            if let old = hotkeys[action] { UnregisterEventHotKey(old) }
+            hotkeys[action] = reference
+        } else if let old = hotkeys.removeValue(forKey: action) {
+            UnregisterEventHotKey(old)
         }
-        hotkey = reference
-        captureMenuItem?.keyEquivalent = value.key
-        captureMenuItem?.keyEquivalentModifierMask = value.menuModifiers
+        shortcutItems[action]?.keyEquivalent = value?.key ?? ""
+        shortcutItems[action]?.keyEquivalentModifierMask = value?.menuModifiers ?? []
         return true
     }
 
-    private func updateShortcut(_ value: CaptureShortcut) -> Bool {
-        let previous = AppPreferences.shortcut
-        if value == previous && hotkey != nil { return true }
-        if let hotkey { UnregisterEventHotKey(hotkey) }
-        hotkey = nil
-        guard registerShortcut(value) else {
-            _ = registerShortcut(previous)
-            return false
+    private func updateShortcut(_ action: ShortcutAction, _ value: CaptureShortcut?) -> Bool {
+        if action == .capture && value == nil { return false }
+        if let value, let current = action.shortcut, current.keyCode == value.keyCode,
+           current.modifiers == value.modifiers, hotkeys[action] != nil { return true }
+        guard registerShortcut(action, value) else { return false }
+        switch action {
+        case .capture:
+            if let value { AppPreferences.shortcut = value }
+        case .history: AppPreferences.historyShortcut = value
         }
-        AppPreferences.shortcut = value
         return true
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if let hotkey { UnregisterEventHotKey(hotkey) }
+        history.flush()
+        for hotkey in hotkeys.values { UnregisterEventHotKey(hotkey) }
         if let handler { RemoveEventHandler(handler) }
     }
 
@@ -120,9 +137,14 @@ import ScreenCaptureKit
         return false
     }
 
+    @objc private func showHistory() {
+        settingsWindow?.stopKeyboardCapture()
+        history.showWindow()
+    }
+
     @objc private func showSettings() {
         let controller = settingsWindow ?? SettingsWindow(
-            updateShortcut: { [weak self] in self?.updateShortcut($0) ?? false },
+            updateShortcut: { [weak self] in self?.updateShortcut($0, $1) ?? false },
             onMenuBarIconChange: { [weak self] in self?.item.isVisible = $0 },
             onAutoUpdateChange: { [weak self] in self?.updater.setAutomaticChecksEnabled($0) }
         )
@@ -161,9 +183,12 @@ import ScreenCaptureKit
 
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
+        let notchPanel = history.prepareForSnapshot(on: screen)
         starting = true
         let visiblePins = pins.filter(\.isVisible)
         var includedWindows: [NSWindow] = visiblePins
+        if let notchPanel { includedWindows.append(notchPanel) }
+        let notchID = notchPanel.flatMap { CGWindowID(exactly: $0.windowNumber) }
         if let settings = settingsWindow?.window, settings.isVisible {
             includedWindows.append(settings)
             if let sheet = settings.attachedSheet, sheet.isVisible { includedWindows.append(sheet) }
@@ -173,6 +198,7 @@ import ScreenCaptureKit
         Task {
             defer {
                 starting = false
+                refreshHistoryVisibility()
                 for pin in visiblePins { pin.setCaptureInProgress(false) }
             }
             do {
@@ -181,7 +207,7 @@ import ScreenCaptureKit
                     showError("找不到显示器", "确认显示器连接后，请重试。")
                     return
                 }
-                let windowTargets = source.windowTargets(in: content)
+                let windowTargets = source.windowTargets(in: content, notchID: notchID)
                 let image = try await source.image()
                 showSelection(image: image, source: source, windowTargets: windowTargets)
             } catch {
@@ -215,6 +241,7 @@ import ScreenCaptureKit
             case nil:
                 self.selection = nil
                 window.orderOut(nil)
+                self.refreshHistoryVisibility()
                 desktopApp?.activate()
                 self.updater.presentPendingPromptIfReady()
             }
@@ -231,6 +258,7 @@ import ScreenCaptureKit
         Task {
             defer {
                 starting = false
+                refreshHistoryVisibility()
                 updater.presentPendingPromptIfReady()
             }
             do {
@@ -256,6 +284,10 @@ import ScreenCaptureKit
         }
         if let editingPin {
             editor.onClose = { [weak editingPin] in editingPin?.orderFrontRegardless() }
+        }
+        history.beginEditing()
+        editor.onOutput = { [weak self] data, date in
+            self?.history.receive(data, date: date, screen: screen)
         }
         editor.window?.delegate = self
         editors.append(editor)
@@ -300,11 +332,16 @@ import ScreenCaptureKit
                    editingPin: pin)
     }
 
+    private func refreshHistoryVisibility() {
+        history.setCapturing(starting || selection != nil || !editors.isEmpty)
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard let closed = notification.object as? NSWindow else { return }
         let onClose = editors.first { $0.window === closed }?.onClose
         editors.removeAll { $0.window === closed }
         pins.removeAll { $0 === closed }
+        refreshHistoryVisibility()
         onClose?()
         updater.presentPendingPromptIfReady()
     }

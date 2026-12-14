@@ -38,6 +38,7 @@ final class ScreenshotEditor: NSWindowController {
     private let undoButton = ToolbarButton()
     private let redoButton = ToolbarButton()
     private let pinImage: (PinSnapshot) -> Void
+    var onOutput: ((Data, Date) -> Void)?
     var onClose: (() -> Void)?
     private let overlay: CaptureOverlay?
     private var cropFrame: CropFrameView?
@@ -539,8 +540,8 @@ final class ScreenshotEditor: NSWindowController {
         let session = ScrollCapture(source: source, region: region) { [weak self] confirmed in
             guard let self else { return }
             self.scrollCapture = nil
-            if confirmed {
-                self.close()
+            if let data = confirmed {
+                self.complete(data)
             } else {
                 NSApp.activate(ignoringOtherApps: true)
                 self.showWindow(nil)
@@ -558,9 +559,14 @@ final class ScreenshotEditor: NSWindowController {
         return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     }
 
+    private func complete(_ data: Data) {
+        close()
+        onOutput?(data, capturedAt)
+    }
+
     @objc private func copyImage() {
         guard let data = png() else { showFailure("无法生成图片"); return }
-        if copyPNGToClipboard(data) { close() }
+        if copyPNGToClipboard(data) { complete(data) }
         else { showFailure("复制失败") }
     }
 
@@ -574,7 +580,7 @@ final class ScreenshotEditor: NSWindowController {
             guard let data = png() else { showFailure("无法生成图片"); return }
             do {
                 try template.writePNG(data, for: capturedAt, in: folder)
-                close()
+                complete(data)
             } catch {
                 if hidesOverlay { window.orderOut(nil) }
                 NSApp.presentError(error)
@@ -594,7 +600,7 @@ final class ScreenshotEditor: NSWindowController {
                 if let data = self.png() {
                     do {
                         try data.write(to: url, options: .atomic)
-                        self.close()
+                        self.complete(data)
                         return
                     } catch {
                         NSApp.presentError(error)
@@ -639,7 +645,7 @@ final class ScreenshotEditor: NSWindowController {
             return
         }
         let session = AirDropShareSession(service: service, directory: directory, root: tempRoot)
-        close()
+        complete(data)
         NSApp.activate(ignoringOtherApps: true)
         session.start(with: fileURL)
     }
@@ -653,6 +659,9 @@ final class ScreenshotEditor: NSWindowController {
         let screenFrame = (crop ?? fixedRegion).flatMap { window?.convertToScreen($0) }
         pinImage(PinSnapshot(document: document, preview: preview, screenFrame: screenFrame))
         close()
+        if let onOutput, let data = NSBitmapImageRep(cgImage: preview).representation(using: .png, properties: [:]) {
+            onOutput(data, capturedAt)
+        }
     }
 
     private func showFailure(_ message: String) {
