@@ -14,10 +14,6 @@
 
 ![YCapture 区域截图界面，显示选区尺寸、宽高比及标注工具栏](docs/assets/ycapture-preview.png)
 
-## 最新更新
-
-**2026-12-14**　截图后可从屏幕一角直接拖出图片，也可以在[截图历史](#截图历史)里找回之前的截图。支持从菜单栏、全局快捷键或屏幕刘海打开历史记录。[查看完整更新日志](CHANGELOG.md)
-
 ## 快速开始
 
 1. 在 [GitHub Releases](https://github.com/Bitzo/YCapture/releases) 的 Assets 下按你的 Mac 架构下载对应的 `.dmg` 安装包（Apple 芯片选 `arm64`，Intel 芯片选 `x86_64`）。
