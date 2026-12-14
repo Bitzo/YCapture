@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 enum AppInfo {
     static let name = "YCapture"
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.5"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.6"
     static let versionLabel: String = {
         let label = "版本 \(displayVersion())"
         guard let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
