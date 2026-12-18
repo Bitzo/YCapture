@@ -3,13 +3,13 @@ import Carbon.HIToolbox
 
 enum AppInfo {
     static let name = "YCapture"
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.6"
-    static let versionLabel: String = {
-        let label = "版本 \(displayVersion())"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.7"
+    static var versionLabel: String {
+        let label = L10n.text("app.version", displayVersion())
         guard let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
               !build.isEmpty else { return label }
         return "\(label) (\(build))"
-    }()
+    }
 
     static func displayVersion(_ version: String = AppInfo.version) -> String { "v\(version)" }
 
@@ -82,7 +82,7 @@ struct CaptureShortcut: Codable, Equatable {
         for (flag, symbol) in [(controlKey, "⌃"), (optionKey, "⌥"), (shiftKey, "⇧"), (cmdKey, "⌘")] {
             if modifiers & UInt32(flag) != 0 { symbols.append(symbol) }
         }
-        return symbols + (key == " " ? "空格" : key.uppercased())
+        return symbols + (key == " " ? L10n.text("shortcut.space") : key.uppercased())
     }
 
     var menuModifiers: NSEvent.ModifierFlags {
@@ -123,21 +123,21 @@ enum NameToken: String, CaseIterable, Codable {
 
     var label: String {
         switch self {
-        case .text: "文本或分隔符"
-        case .year: "年（完整）"
-        case .shortYear: "年（简短）"
-        case .month: "月（两位）"
-        case .unpaddedMonth: "月（数字）"
-        case .monthName: "月（全称）"
-        case .shortMonthName: "月（缩写）"
-        case .day: "日（两位）"
-        case .unpaddedDay: "日（数字）"
-        case .hour: "时（两位）"
-        case .unpaddedHour: "时（数字）"
-        case .minute: "分（两位）"
-        case .unpaddedMinute: "分（数字）"
-        case .second: "秒（两位）"
-        case .unpaddedSecond: "秒（数字）"
+        case .text: L10n.text("filename.token.separator")
+        case .year: L10n.text("filename.token.year")
+        case .shortYear: L10n.text("filename.token.shortYear")
+        case .month: L10n.text("filename.token.month")
+        case .unpaddedMonth: L10n.text("filename.token.unpaddedMonth")
+        case .monthName: L10n.text("filename.token.monthName")
+        case .shortMonthName: L10n.text("filename.token.shortMonthName")
+        case .day: L10n.text("filename.token.day")
+        case .unpaddedDay: L10n.text("filename.token.unpaddedDay")
+        case .hour: L10n.text("filename.token.hour")
+        case .unpaddedHour: L10n.text("filename.token.unpaddedHour")
+        case .minute: L10n.text("filename.token.minute")
+        case .unpaddedMinute: L10n.text("filename.token.unpaddedMinute")
+        case .second: L10n.text("filename.token.second")
+        case .unpaddedSecond: L10n.text("filename.token.unpaddedSecond")
         }
     }
 }
@@ -165,7 +165,7 @@ enum DuplicateName: String, CaseIterable, Codable {
 enum MonthLanguage: String, CaseIterable, Codable {
     case english, localized
 
-    var label: String { self == .english ? "英文" : "本地化" }
+    var label: String { self == .english ? L10n.text("filename.month.english") : L10n.text("filename.month.localized") }
 }
 
 enum MonthLetterCase: String, CaseIterable, Codable {
@@ -173,9 +173,9 @@ enum MonthLetterCase: String, CaseIterable, Codable {
 
     var label: String {
         switch self {
-        case .natural: "默认大小写"
-        case .upper: "大写"
-        case .lower: "小写"
+        case .natural: L10n.text("filename.case.natural")
+        case .upper: L10n.text("filename.case.upper")
+        case .lower: L10n.text("filename.case.lower")
         }
     }
 }
@@ -254,7 +254,30 @@ struct NameTemplate: Codable, Equatable {
     }
 }
 
+struct WindowShadowSettings: Codable, Equatable {
+    var enabled = true
+    var opacity = 70
+    var blur = 40
+    var offset = 18
+
+    static let opacityRange = 1...100
+    static let blurRange = 1...60
+    static let offsetRange = 0...32
+
+    var normalized: Self {
+        Self(enabled: enabled,
+             opacity: min(max(opacity, Self.opacityRange.lowerBound), Self.opacityRange.upperBound),
+             blur: min(max(blur, Self.blurRange.lowerBound), Self.blurRange.upperBound),
+             offset: min(max(offset, Self.offsetRange.lowerBound), Self.offsetRange.upperBound))
+    }
+}
+
 enum AppPreferences {
+    static var windowShadow: WindowShadowSettings {
+        get { read(WindowShadowSettings.self, "settings.windowShadow")?.normalized ?? .init() }
+        set { write(newValue.normalized, "settings.windowShadow") }
+    }
+
     static var shortcut: CaptureShortcut {
         get { read(CaptureShortcut.self, "settings.captureShortcut") ?? .standard }
         set { write(newValue, "settings.captureShortcut") }

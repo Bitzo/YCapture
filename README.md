@@ -1,144 +1,151 @@
 <div align="center">
-  <img src="docs/assets/ycapture-icon.png" width="112" height="112" alt="YCapture 应用图标">
+  <img src="docs/assets/ycapture-icon.png" width="112" height="112" alt="YCapture app icon">
   <h1>YCapture</h1>
-  <p>macOS 菜单栏截图工具，支持区域截图、窗口截图、滚动长截图、标注、桌面钉图和截图历史。</p>
-  <p>支持 Apple 芯片与 Intel Mac · macOS 14 或更高版本 · 默认截图快捷键 <kbd>⌥⇧⌘2</kbd></p>
+  <p>A macOS menu bar screenshot app with region, window, and scrolling capture, annotation, desktop pins, and screenshot history.</p>
+  <p>Apple silicon and Intel Macs · macOS 14 or later · Default capture shortcut <kbd>⌥⇧⌘2</kbd></p>
   <p>
-    <a href="https://github.com/Bitzo/YCapture/releases"><strong>下载</strong></a> ·
-    <a href="#快速开始">快速开始</a> ·
-    <a href="#截图历史">截图历史</a> ·
-    <a href="CHANGELOG.md">更新日志</a> ·
-    <a href="https://github.com/Bitzo/YCapture/issues">问题反馈</a>
+    <a href="README.zh-CN.md">简体中文</a> ·
+    <a href="https://github.com/Bitzo/YCapture/releases"><strong>Download</strong></a> ·
+    <a href="#quick-start">Quick Start</a> ·
+    <a href="CHANGELOG.md">Changelog</a> ·
+    <a href="https://github.com/Bitzo/YCapture/issues">Feedback</a>
   </p>
 </div>
 
-![YCapture 区域截图界面，显示选区尺寸、宽高比及标注工具栏](docs/assets/ycapture-preview.png)
+![YCapture region capture showing the selection dimensions, aspect ratio, and annotation toolbar](docs/assets/ycapture-preview.png)
 
-## 快速开始
+## Quick Start
 
-1. 在 [GitHub Releases](https://github.com/Bitzo/YCapture/releases) 的 Assets 下按你的 Mac 架构下载对应的 `.dmg` 安装包（Apple 芯片选 `arm64`，Intel 芯片选 `x86_64`）。
-2. 打开 DMG，将 `YCapture.app` 拖入「应用程序」，再从「应用程序」打开。启动后可在屏幕顶部的菜单栏找到 YCapture 图标。
-3. 首次使用时，在 YCapture「设置 → 通用 → 截图」查看并[开启屏幕录制权限](#屏幕录制权限)。
-4. 按 `⌥⇧⌘2` 或选择菜单栏 →「截图」。拖动框选区域，或悬停高亮后单击窗口。标注完成后，点击「完成」将截图复制到剪贴板。
+1. Download the `.dmg` for your Mac under Assets on [GitHub Releases](https://github.com/Bitzo/YCapture/releases). Choose `arm64` for Apple silicon or `x86_64` for Intel.
+2. Open the disk image and drag `YCapture.app` into Applications. Open it from Applications to find the YCapture icon in the menu bar.
+3. On your first launch, go to **Settings → General → Permissions** and [allow screen recording](#screen-recording-access).
+4. Press `⌥⇧⌘2` or choose **Capture** in the menu bar. Drag to select an area or click a highlighted window. When you finish annotating, click **Done** to copy the screenshot.
 
-如果 macOS 阻止打开，从项目发布页下载安装包并确认来源后，可在「系统设置 → 隐私与安全性」中点击「仍要打开」。[Apple 打开 App 的说明](https://support.apple.com/zh-cn/102445)
+If macOS blocks the app, verify that the installer came from the project’s release page. Then use **Open Anyway** in **System Settings → Privacy & Security**. [Apple’s guide to opening apps](https://support.apple.com/en-us/102445)
 
-## 主要功能
+## Features
 
-### 截图方式
+### Capture Modes
 
-| 方式 | 操作 |
+| Mode | How to use it |
 | --- | --- |
-| 区域截图 | 拖动框选，借助辅助线对齐边缘。选区会实时显示尺寸和宽高比，可继续调整 |
-| 窗口截图 | 将指针移到目标窗口，高亮后单击即可截取整个窗口并原位标注 |
-| 整屏截图 | 在选区阶段按 `F` 截取指针所在的屏幕 |
-| 滚动截图 | 框选后按 `S`，纵向或横向滚动并实时预览拼接结果，确认后复制长图 |
+| Region | Drag to select an area. Use the guides to align the edges, and resize the selection while checking its dimensions and aspect ratio |
+| Window | Hover over a window to highlight it, then click to capture and annotate it in place |
+| Full screen | Press `F` while selecting to capture the display under the pointer |
+| Scrolling | Select an area and press `S`. Scroll vertically or horizontally to see a live preview, then confirm to copy the stitched image |
 
-### 浮动缩略图
+Under **Settings → Capture → Window Capture**, you can include a transparent shadow and preview changes to its opacity, blur, and offset.
 
-截图完成后，缩略图默认在屏幕右下角停留 **8 秒**。将指针移到缩略图上可暂停倒计时。
+### Floating Thumbnail
 
-- **单击**预览原图，**拖动**可将图片放到访达、聊天窗口或文档中。
-- **右键**可选择预览、复制、保存、分享或关闭。关闭缩略图不会删除历史记录。
+The thumbnail appears in the bottom-right corner for **8 seconds** by default. Hover to pause the timer.
 
-在「设置 → 截图历史 → 浮动缩略图」中可更换显示角落、调整停留时间或关闭缩略图。即使关闭历史缓存，仍可使用浮动缩略图。
+- **Click** to preview the full image or **drag** it into Finder, a conversation, or a document.
+- **Right-click** to preview, copy, save, share, or close it. Closing the thumbnail keeps the screenshot in history.
 
-### 截图历史
+In **Settings → History → Floating Thumbnail**, you can change its position and duration or turn it off. The thumbnail also works with history caching paused.
 
-从菜单栏选择「历史记录」，最近的截图排在最前面。**单击历史卡片中的图片即可复制**，也可以直接拖出图片。右键单击或打开「…」菜单，可预览原图、复制、保存、分享或删除单张截图。
+### Screenshot History
 
-在「设置 → 截图历史」中选择打开方式。
+Choose **History** in the menu bar. Recent screenshots appear first. **Click an image to copy it** or drag it out of the window. Right-click or open the **…** menu to preview, copy, save, share, or delete an individual screenshot.
 
-- **窗口** — 从菜单栏打开独立窗口，也可录制「历史记录快捷键」。默认未绑定，设置后即使隐藏菜单栏图标也能使用。
-- **刘海** — 在带刘海的 Mac 上，将指针悬停在刘海区域或单击展开历史面板。展开方式可选，面板本身也能被截图。无刘海的屏幕仍可通过菜单栏或快捷键打开窗口。
+Choose how History opens in **Settings → History → History Access**.
 
-#### 缓存与自动清理
+- **Window** opens a dedicated window from the menu bar. You can also record a global History shortcut under **Settings → Shortcuts** and use it with the menu bar icon hidden.
+- **Notch** opens a panel when you hover over or click the notch on a supported Mac. The panel itself can be captured. On displays without a notch, use the menu bar or the History shortcut to open the window.
 
-默认在本机缓存最近 **30 张**截图，自动清理已满 **7 天**的截图。超过数量上限时，最早的截图会先被删除。需要长期保留的图片，请单独保存为 PNG。
+#### Cache and Auto Cleanup
 
-- 「缓存数量」可直接输入。打开「自动清理 → 设置…」可按小时或天调整保留时长，保存前会显示将清理的张数。
-- 关闭「自动清理」后仍受数量上限限制。关闭「缓存截图」会停止新增并收起下方设置，已有缓存仍按原规则清理。
-- 在历史窗口中点击「清空…」可删除全部缓存。清空历史或自动清理都不会删除另行保存的文件。
+YCapture caches the latest **30 screenshots** on your Mac and removes screenshots after **7 days** by default. Once the limit is reached, the oldest screenshots are removed first. Save a separate PNG to keep a screenshot long term.
 
-### 工具一览
+- In **Settings → History → Local Cache**, enter a cache limit directly or open **Auto Cleanup → Settings…** to set a retention period in hours or days. The dialog shows how many screenshots will be removed when you save.
+- Turning off **Auto Cleanup** keeps the count limit in effect. Turning off **Cache Screenshots** stops adding new screenshots. Existing entries are still available and follow the current retention rules.
+- Use **Clear…** in the History window to empty the cache. Separately saved files are kept.
 
-| 工具 | 快捷键 |
+### Tool Shortcuts
+
+| Tool | Shortcut |
 | --- | --- |
-| 矩形、圆形 | `R`、`O` |
-| 线条、箭头 | `L`、`A` |
-| 画笔、荧光笔 | `P`、`H` |
-| 文本、计数点、备注 | `T`、`N`、`C` |
-| 马赛克、聚焦 | `M`、`F` |
-| 滚动截图 | `S` |
-| 隔空投送 | `D` |
+| Rectangle, ellipse | `R`, `O` |
+| Line, arrow | `L`, `A` |
+| Pen, highlighter | `P`, `H` |
+| Text, numbered dots, callout | `T`, `N`, `C` |
+| Mosaic, focus | `M`, `F` |
+| Scrolling capture | `S` |
+| AirDrop | `D` |
 
-### 标注
+### Annotation
 
-支持圆角形状、曲线箭头、文字、带引线的备注、自动编号、马赛克和聚焦遮罩。马赛克提供像素块与高斯模糊两种模式。已有标注可移动、缩放和修改样式，各工具会单独记忆设置。
+Draw rounded shapes, curved arrows, text, callouts, numbered dots, highlights, and focus masks. Hide areas with pixelation or Gaussian blur. Existing annotations can be moved, resized, and restyled. YCapture remembers the settings for each tool.
 
-### 输出与桌面钉图
+### Save, Share, and Pin
 
-截图可复制到剪贴板、保存为 PNG、通过隔空投送分享，或钉在桌面上置顶查看。钉图支持移动、缩放和再次标注。
+Copy screenshots to the clipboard, save them as PNG, send them via AirDrop, or pin them above your desktop. Pinned screenshots can be moved, resized, and annotated again.
 
-## 常用快捷键
+## Keyboard Shortcuts
 
-| 快捷键 | 操作 |
+| Shortcut | Action |
 | --- | --- |
-| `⌥⇧⌘2` | 开始截图，可在「设置 → 通用」中更改 |
-| 自定义 | 打开历史记录窗口，在「设置 → 截图历史」中录制 |
-| `F` | 选区阶段截取鼠标所在的屏幕，标注阶段切换到聚焦工具 |
-| `S` | 框选后开始滚动截图 |
-| `D` | 标注时打开隔空投送 |
-| `V` | 退出当前绘制工具，也可再次点击当前工具 |
-| `⌘Z` / `⇧⌘Z` | 撤销 / 重做 |
-| `Esc` | 取消选区或关闭编辑器 |
+| `⌥⇧⌘2` | Start a capture. Change it under **Settings → Shortcuts** |
+| Custom | Open History. Record it under **Settings → Shortcuts** |
+| `F` | Capture the current display while selecting, or choose Focus while annotating |
+| `S` | Start scrolling capture after selecting a region |
+| `D` | Open AirDrop while annotating |
+| `V` | Exit the active drawing tool. You can also click the tool again |
+| `⌘Z` / `⇧⌘Z` | Undo / redo |
+| `Esc` | Cancel the selection or close the editor |
 
-## 设置与更新
+## Settings and Updates
 
-从菜单栏打开「设置…」（`⌘,`）。隐藏菜单栏图标后，可从访达的「应用程序」再次打开 YCapture 进入设置。
+Open **Settings…** from the menu bar or press `⌘,`. If the menu bar icon is hidden, open YCapture again from Applications to access Settings.
 
-| 设置 | 可调整或查看的内容 |
+| Page | What you can change or view |
 | --- | --- |
-| 通用 → 截图 | 录制截图快捷键、恢复默认快捷键、查看屏幕录制权限 |
-| 通用 → 保存 | 设置默认目录、是否每次询问保存位置、文件名模板和重名编号 |
-| 通用 → 应用 | 登录时启动、显示菜单栏图标、自动下载更新 |
-| 工具 | 查看各工具的用途和快捷键 |
-| 截图历史 | 配置[浮动缩略图](#浮动缩略图)、历史记录快捷键、展示方式和[缓存规则](#缓存与自动清理) |
-| 关于 | 查看版本和构建号 |
+| General | Interface language, launch at login, menu bar icon, screen recording access, and automatic updates |
+| Capture | Save location and prompts, file name template, duplicate numbering, and window shadows |
+| History | [Floating thumbnail](#floating-thumbnail), [history access](#screenshot-history), and [cache rules](#cache-and-auto-cleanup) |
+| Shortcuts | Record global capture and History shortcuts and look up annotation, scrolling capture, and AirDrop keys |
+| About | App version and build number |
 
-### 屏幕录制权限
+YCapture ships with English and Simplified Chinese. It follows your macOS preferred language order and uses English if none of those languages is available. Change the interface immediately under **Settings → General → App → Language**. Your selection is saved across launches.
 
-区域、窗口和滚动截图都需要屏幕录制权限。如果「设置 → 通用 → 截图」显示「未授权」，点击「请求授权」。系统没有授予权限时，YCapture 会打开系统设置，也可直接点「打开系统设置…」。在「隐私与安全性」的录屏权限列表中开启 YCapture，再按系统提示重新打开应用。[Apple 录屏权限说明](https://support.apple.com/zh-cn/guide/mac-help/mchl592e5686/mac)
+### Screen Recording Access
 
-### 自动更新
+Region, window, and scrolling capture require screen recording access. In **Settings → General → Permissions**, click **Request Access** or **Open System Settings…**. In macOS Privacy & Security settings, enable screen recording for YCapture and reopen the app when prompted. [Apple’s screen recording guide](https://support.apple.com/en-us/guide/mac-help/mchl592e5686/mac)
 
-「自动下载更新」默认开启。运行期间，YCapture 每小时通过 GitHub 检查新版本，下载后会提示安装。也可以在菜单栏选择「检查更新…」。点击「立即安装」会打开 DMG，将新版拖入「应用程序」替换即可。
+### Automatic Updates
 
-截图、标注和历史缓存均在 Mac 本地处理。检查更新与下载安装包会连接 GitHub，隔空投送由 macOS 处理。
+YCapture checks GitHub for updates once an hour by default. If an update is downloaded, YCapture offers to install it. To check manually, choose **Check for Updates…** in the menu bar. Choose **Install Now** to open the DMG, then drag the updated app into Applications.
 
-## 问题反馈
+Captures, annotations, and screenshot history are processed on your Mac. Update checks and downloads connect to GitHub. macOS handles AirDrop.
 
-快捷键无响应时，可先从菜单栏点击「截图」。如果菜单可以截图，可到设置里换一个快捷键。如果提示缺少屏幕录制权限，请按[权限设置步骤](#屏幕录制权限)检查授权。
+## Contribute a Language Pack
 
-反馈问题时请附上 macOS 版本、YCapture 版本和构建号，以及复现步骤。可从菜单栏的「支持与反馈」打开项目仓库。[GitHub Issues](https://github.com/Bitzo/YCapture/issues)
+Add or improve a translation by submitting a dictionary in [Languages](Sources/YCapture/Languages). The build discovers dictionaries automatically, and new languages appear in the language picker. See the [translation guide](docs/translations.md#english) for the file format, placeholders, and local verification.
 
-## 从源码构建
+## Feedback
 
-需要 macOS 14 或更高版本，以及提供 Swift 5.9 或更新版本的 Xcode Command Line Tools。在仓库根目录执行以下命令。
+If the global shortcut stops responding, try **Capture** from the menu bar. If the menu works, try changing the shortcut in Settings. If YCapture reports missing screen recording access, follow the [permission steps](#screen-recording-access).
+
+Include your macOS version, YCapture version and build number, and steps to reproduce the issue. [GitHub Issues](https://github.com/Bitzo/YCapture/issues)
+
+## Build from Source
+
+You need macOS 14 or later and the Xcode Command Line Tools with Swift 5.9 or later. Run these commands from the repository root.
 
 ```bash
-./Scripts/build-app.sh                # 构建 dist/YCapture.app
-./Scripts/package-dmg.sh              # 沿用当前构建号，重新构建并打包
-./Scripts/package-dmg.sh --bump-build # 递增本地构建号并打包
+./Scripts/build-app.sh                # Build dist/YCapture.app
+./Scripts/package-dmg.sh              # Rebuild and package using the current build number
+./Scripts/package-dmg.sh --bump-build  # Increment the local build number and package
 ```
 
-本地 DMG 文件名形如 `YCapture-<版本>-build<构建号>-<架构>.dmg`。清理旧安装包时，保留 `dist/.ycapture-build-number` 可继续编号。可通过 `YCAPTURE_ARCH=arm64` 或 `YCAPTURE_ARCH=x86_64` 指定目标架构（默认使用当前机器架构），通过 `SIGN_IDENTITY` 与 `SIGN_KEYCHAIN` 指定已导入钥匙串的签名身份。
+Local packages are named `YCapture-<version>-build<build>-<arch>.dmg`. Keep `dist/.ycapture-build-number` to preserve the build counter when clearing old packages. Set `YCAPTURE_ARCH` to `arm64` or `x86_64` to override the default architecture of your Mac. Use `SIGN_IDENTITY` and `SIGN_KEYCHAIN` for an identity already imported into a keychain.
 
 <details>
-<summary>开发与发布约定</summary>
+<summary>Development and releases</summary>
 
-- 改动截图工具入口或名称时，同步检查标注工具栏、设置中的「工具」页和本 README。标注预览和导出应共用渲染逻辑。
-- 改动历史缓存时，可运行 [HistoryStoreTests.swift](Tests/HistoryStoreTests.swift) 检查数量上限、过期清理和删除范围。
+- When editing capture tools, review the annotation toolbar, **Settings → Shortcuts**, and both READMEs. Keep annotation previews and exports on the same rendering path.
+- For history changes, run [HistoryStoreTests.swift](Tests/HistoryStoreTests.swift) to check cache limits, expiration, and deletion.
 
   ```bash
   mkdir -p .build
@@ -146,10 +153,10 @@
   .build/test-history
   ```
 
-- 改动滚动截图时，运行 [`./Scripts/test-scroll.sh`](Scripts/test-scroll.sh)，验证纵向、横向及回滚重叠拼接。打包后检查 DMG 能否挂载、应用签名以及 `Info.plist` 中的版本与构建号。
-- 日常改动写入 [更新日志](CHANGELOG.md) 的「未发布」段落。发布时填写版本和日期，并更新 [构建脚本](Scripts/build-app.sh) 中的 `CFBundleShortVersionString` 和 [AppPreferences.swift](Sources/YCapture/AppPreferences.swift) 中的备用版本号。
-- 推送与正式版本一致的 `v<版本>` 标签后，[GitHub Actions](.github/workflows/package-macos.yml) 会根据工作流运行编号和重试次数生成构建号，分别打包 `arm64` 和 `x86_64` 安装包并创建 Release 草稿。核对安装包和更新日志后，在 GitHub 发布草稿。
-- 仅替换同一版本的 GitHub Release 安装包时，用 `./Scripts/package-dmg.sh --bump-build` 生成更高构建号的签名包，并在 Release 说明中记录构建号和对应源码提交。已安装该版本的用户可手动下载覆盖。
-- README 图标取自 [应用图标生成脚本](Scripts/draw-app-icon.swift) 输出的 256 像素 PNG。应用图标更新时可同步替换。
+- For scrolling changes, run [`./Scripts/test-scroll.sh`](Scripts/test-scroll.sh). After packaging, check that the DMG mounts, that the app signature is valid, and that the version and build in `Info.plist` are correct.
+- Record user-facing changes under **未发布** in the [changelog](CHANGELOG.md). When releasing, add the version and date and update the version in [build-app.sh](Scripts/build-app.sh) and [AppPreferences.swift](Sources/YCapture/AppPreferences.swift).
+- Push the matching `v<version>` tag to let [GitHub Actions](.github/workflows/package-macos.yml) generate build numbers, package both architectures, and create a draft release. Review the installers and release notes before publishing the draft.
+- When replacing only the installers for the same release version, use `./Scripts/package-dmg.sh --bump-build` and record the higher build number and source commit in the release notes. Existing users can install the replacement manually.
+- The README icon comes from the [app icon script](Scripts/draw-app-icon.swift). Refresh the 256-pixel PNG when the app icon changes.
 
 </details>

@@ -3,7 +3,6 @@ import Foundation
 struct HistoryRetention: Equatable, Sendable {
     enum Unit: String, Sendable {
         case hours, days
-        var label: String { self == .hours ? "小时" : "天" }
     }
 
     var enabled = true

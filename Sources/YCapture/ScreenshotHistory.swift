@@ -4,7 +4,17 @@ import ImageIO
 import QuickLook
 
 enum PreviewCorner: String, CaseIterable {
+    // Keep the raw values so previously saved preview positions still load.
     case topLeft = "左上角", topRight = "右上角", bottomLeft = "左下角", bottomRight = "右下角"
+
+    var label: String {
+        switch self {
+        case .topLeft: L10n.text("preview.corner.topLeft")
+        case .topRight: L10n.text("preview.corner.topRight")
+        case .bottomLeft: L10n.text("preview.corner.bottomLeft")
+        case .bottomRight: L10n.text("preview.corner.bottomRight")
+        }
+    }
 }
 
 @MainActor
@@ -201,7 +211,7 @@ final class ScreenshotHistory: ObservableObject {
             let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 440),
                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                  backing: .buffered, defer: false)
-            panel.title = "截图历史"
+            panel.title = L10n.text("history.title")
             panel.isReleasedWhenClosed = false
             panel.contentView = NSHostingView(rootView: HistoryView(history: self))
             panel.minSize = NSSize(width: 370, height: 260)
@@ -210,6 +220,12 @@ final class ScreenshotHistory: ObservableObject {
         if window?.isVisible != true { window?.centerOnActiveScreen() }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    func refreshLocalization() {
+        window?.title = L10n.text("history.title")
+        original?.title = L10n.text("preview.title")
+        objectWillChange.send()
     }
 }
 
@@ -255,7 +271,7 @@ struct HistoryView: View {
                 HStack(spacing: 0) {
                     HStack(spacing: 7) {
                         Image(systemName: "clock.arrow.circlepath")
-                        Text("截图历史").fontWeight(.medium)
+                        Text(L10n.text("history.title")).fontWeight(.medium)
                         if !history.entries.isEmpty {
                             Text("\(history.entries.count)").monospacedDigit().foregroundStyle(.secondary)
                         }
@@ -264,44 +280,44 @@ struct HistoryView: View {
                     HStack(spacing: 14) {
                         if !history.entries.isEmpty {
                             Button { confirmation.showing = true } label: { Image(systemName: "trash") }
-                                .help("清空截图历史")
+                                .help(L10n.text("history.clear.help"))
                         }
                         Button { history.showWindow() } label: { Image(systemName: "macwindow") }
-                            .help("在窗口中打开")
+                            .help(L10n.text("history.openWindow"))
                         Button { dismiss?() } label: { Image(systemName: "xmark.circle.fill") }
-                            .help("收起")
+                            .help(L10n.text("history.collapse"))
                     }.buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .font(.system(size: 12)).foregroundStyle(.white)
                 .padding(.horizontal, 20).frame(height: notchSize.height)
                 if !history.enabled && !history.entries.isEmpty {
-                    Text("已暂停缓存").foregroundStyle(.secondary).font(.caption)
+                    Text(L10n.text("history.paused")).foregroundStyle(.secondary).font(.caption)
                 }
             } else {
                 HStack {
-                    Label("截图历史", systemImage: "clock.arrow.circlepath").font(.headline)
+                    Label(L10n.text("history.title"), systemImage: "clock.arrow.circlepath").font(.headline)
                     Text("\(history.entries.count)").foregroundStyle(.secondary).monospacedDigit()
                     Spacer()
-                    if !history.enabled { Text("已暂停缓存").foregroundStyle(.secondary) }
-                    Button("清空…") { confirmation.showing = true }.disabled(history.entries.isEmpty)
+                    if !history.enabled { Text(L10n.text("history.paused")).foregroundStyle(.secondary) }
+                    Button(L10n.text("common.clear.ellipsis")) { confirmation.showing = true }.disabled(history.entries.isEmpty)
                 }.padding(14)
                 Divider()
             }
             if let failure = history.failure {
-                Text("历史缓存异常 · \(failure)").font(.caption).foregroundStyle(.orange).padding(6)
+                Text(L10n.text("history.error", failure)).font(.caption).foregroundStyle(.orange).padding(6)
             }
             if history.entries.isEmpty {
                 if notchSize != nil {
                     VStack(spacing: 7) {
                         Image(systemName: "photo.on.rectangle").font(.system(size: 23))
                             .foregroundStyle(.white.opacity(0.65))
-                        Text(history.enabled ? "暂无截图" : "已暂停缓存").font(.headline)
-                        Text(history.enabled ? "完成截图后，可在这里预览或拖出图片" : "在设置中开启「缓存截图」以保留新截图")
+                        Text(history.enabled ? L10n.text("history.empty") : L10n.text("history.paused")).font(.headline)
+                        Text(history.enabled ? L10n.text("history.shelf.empty.help") : L10n.text("history.paused.help"))
                             .font(.caption).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.bottom, 10)
                 } else {
-                    ContentUnavailableView("暂无截图", systemImage: "photo.on.rectangle",
-                        description: Text(history.enabled ? "完成截图后，可以在这里查看和拖出图片" : "在设置中开启「缓存截图」以保留新截图"))
+                    ContentUnavailableView(L10n.text("history.empty"), systemImage: "photo.on.rectangle",
+                        description: Text(history.enabled ? L10n.text("history.window.empty.help") : L10n.text("history.paused.help")))
                 }
             } else {
                 ScrollView {
@@ -313,10 +329,10 @@ struct HistoryView: View {
                 }
             }
         }
-        .alert("清空截图历史？", isPresented: $confirmation.showing) {
-            Button("取消", role: .cancel) {}
-            Button("清空", role: .destructive) { history.update { _ = try $0.entries(limit: 0) } }
-        } message: { Text("只删除历史缓存，已保存的文件不受影响。") }
+        .alert(L10n.text("history.clear.confirm"), isPresented: $confirmation.showing) {
+            Button(L10n.text("common.cancel"), role: .cancel) {}
+            Button(L10n.text("common.clear"), role: .destructive) { history.update { _ = try $0.entries(limit: 0) } }
+        } message: { Text(L10n.text("history.clear.helpDetail")) }
     }
 }
 
@@ -337,15 +353,15 @@ private struct HistoryCard: View {
                 RoundedRectangle(cornerRadius: 8).fill(.secondary.opacity(0.12))
                 if let image = state.image {
                     Image(decorative: image, scale: 2).resizable().scaledToFit().padding(4)
-                } else if state.unavailable { Text("图片不可用") }
+                } else if state.unavailable { Text(L10n.text("history.imageUnavailable")) }
                 else { ProgressView().controlSize(.small) }
             }
             .frame(height: 104).contentShape(Rectangle())
             .onTapGesture { copy() }
             .onDrag { NSItemProvider(contentsOf: entry.id) ?? NSItemProvider() }
-            .help("单击复制，或直接拖出图片")
+            .help(L10n.text("history.card.help"))
             HStack {
-                Text(state.copied ? "已复制" : entry.date.formatted(.dateTime.month().day().hour().minute().second()))
+                Text(state.copied ? L10n.text("history.copied") : entry.date.formatted(.dateTime.month().day().hour().minute().second()))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
                 Menu { actions } label: { Image(systemName: "ellipsis.circle") }
@@ -372,12 +388,12 @@ private struct HistoryCard: View {
     }
 
     @ViewBuilder private var actions: some View {
-        Button("预览原图") { state.preview = entry.id }
-        Button("复制", action: copy)
-        Button("保存…") { read { saveScreenshot($0, date: entry.date) } }
-        ShareLink(item: entry.id) { Text("分享") }
+        Button(L10n.text("history.previewOriginal")) { state.preview = entry.id }
+        Button(L10n.text("common.copy"), action: copy)
+        Button(L10n.text("common.save.ellipsis")) { read { saveScreenshot($0, date: entry.date) } }
+        ShareLink(item: entry.id) { Text(L10n.text("common.share")) }
         Divider()
-        Button("删除", role: .destructive, action: remove)
+        Button(L10n.text("common.delete"), role: .destructive, action: remove)
     }
 
     private func copy() {

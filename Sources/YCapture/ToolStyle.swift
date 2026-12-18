@@ -5,9 +5,9 @@ enum ShapeMode: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .outline: "默认"
-        case .solid: "实心"
-        case .bordered: "带边框"
+        case .outline: L10n.text("style.default")
+        case .solid: L10n.text("style.solid")
+        case .bordered: L10n.text("style.bordered")
         }
     }
 }
@@ -17,9 +17,9 @@ enum TextDecoration: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .plain: "纯文字"
-        case .solid: "实底"
-        case .border: "边框"
+        case .plain: L10n.text("style.plainText")
+        case .solid: L10n.text("style.solidBackground")
+        case .border: L10n.text("style.border")
         }
     }
 }
@@ -29,10 +29,10 @@ enum CalloutMarker: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .dot: "实心点"
-        case .ring: "空心点"
-        case .diamond: "菱形"
-        case .counter: "计数器"
+        case .dot: L10n.text("style.dot")
+        case .ring: L10n.text("style.ring")
+        case .diamond: L10n.text("style.diamond")
+        case .counter: L10n.text("style.counter")
         }
     }
 }
@@ -42,8 +42,8 @@ enum MosaicMode: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .pixelated: "像素块"
-        case .blurred: "高斯模糊"
+        case .pixelated: L10n.text("style.pixelated")
+        case .blurred: L10n.text("style.gaussianBlur")
         }
     }
 }
@@ -132,11 +132,11 @@ extension DrawingTool {
 
     var sizeLabel: String? {
         switch self {
-        case .text, .callout: "字号"
-        case .number: "圆点直径"
-        case .mosaic: "像素块"
+        case .text, .callout: L10n.text("style.fontSize")
+        case .number: L10n.text("style.dotDiameter")
+        case .mosaic: L10n.text("style.pixelated")
         case .focus: nil
-        default: "粗细"
+        default: L10n.text("style.thickness")
         }
     }
 

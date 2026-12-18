@@ -24,6 +24,45 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/ycapture-build.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 module_cache="$PWD/.build/manifest-modules-$arch"
 mkdir -p .build/manifest-modules "$module_cache" "$app/Contents/MacOS" "$app/Contents/Resources"
+languages="Sources/YCapture/Languages"
+resources="$app/Contents/Resources"
+mkdir -p "$resources/Languages"
+screen_capture_usage="$(plutil -extract screenCaptureUsageDescription raw -expect string "$languages/en.json")"
+for dictionary in "$languages"/*.json; do
+    filename="${dictionary##*/}"
+    language="${filename%.json}"
+    if [[ ! "$language" =~ ^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$ ]]; then
+        printf 'Invalid language code in %s\n' "$dictionary" >&2
+        exit 1
+    fi
+    name="$(plutil -extract name raw -expect string "$dictionary")"
+    keys="$(plutil -extract strings raw -expect dictionary "$dictionary")"
+    if [[ ! "$name" =~ [^[:space:]] || -z "$keys" ]]; then
+        printf 'Missing language name or translations in %s\n' "$dictionary" >&2
+        exit 1
+    fi
+    mkdir -p "$work/Languages" "$work/$language.lproj"
+    cp "$dictionary" "$work/Languages/$filename"
+    usage="$(plutil -extract screenCaptureUsageDescription raw -expect string "$dictionary" 2>/dev/null || true)"
+    info_strings="$work/$language.lproj/InfoPlist.strings"
+    plutil -create binary1 "$info_strings"
+    plutil -insert NSScreenCaptureUsageDescription -string "${usage:-$screen_capture_usage}" "$info_strings"
+done
+for previous in "$resources/Languages"/*.json; do
+    [[ -f "$previous" ]] || continue
+    filename="${previous##*/}"
+    if [[ ! -f "$work/Languages/$filename" ]]; then
+        obsolete="$resources/${filename%.json}.lproj"
+        rm -f "$previous" "$obsolete/InfoPlist.strings"
+        rmdir "$obsolete" 2>/dev/null || true
+    fi
+done
+cp "$work/Languages/"*.json "$resources/Languages/"
+for localized in "$work/"*.lproj; do
+    destination="$resources/${localized##*/}"
+    mkdir -p "$destination"
+    cp "$localized/InfoPlist.strings" "$destination/"
+done
 swiftc -module-cache-path "$PWD/.build/manifest-modules" \
   Sources/YCapture/BrandMark.swift Scripts/draw-app-icon.swift -o "$work/draw-app-icon"
 "$work/draw-app-icon" "$work/YCapture.iconset" "$app/Contents/Resources/YCapture.icns"
@@ -38,19 +77,20 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key><string>com.yucap.local</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleName</key><string>YCapture</string>
   <key>CFBundleDisplayName</key><string>YCapture</string>
   <key>CFBundleIconFile</key><string>YCapture</string>
   <key>CFBundleExecutable</key><string>YCapture</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.6</string>
+  <key>CFBundleShortVersionString</key><string>0.7</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSScreenCaptureUsageDescription</key><string>YCapture 需要读取选区所在的屏幕，以生成截图。</string>
 </dict>
 </plist>
 PLIST
 plutil -insert CFBundleVersion -string "$build_number" "$app/Contents/Info.plist"
+plutil -insert NSScreenCaptureUsageDescription -string "$screen_capture_usage" "$app/Contents/Info.plist"
 
 sign_identity="${SIGN_IDENTITY:-}"
 if [[ -z "$sign_identity" ]]; then

@@ -19,48 +19,66 @@ import ScreenCaptureKit
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = AppInfo.menuIcon
-        item.button?.toolTip = AppInfo.name
-        let menu = NSMenu()
-        let capture = menu.addItem(withTitle: "截图", action: #selector(regionCapture), keyEquivalent: "")
-        capture.target = self
-        shortcutItems[.capture] = capture
-        let historyItem = menu.addItem(withTitle: "历史记录", action: #selector(showHistory), keyEquivalent: "")
-        historyItem.target = self
-        shortcutItems[.history] = historyItem
-        history.start()
-        let settings = menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
-        settings.target = self
-        menu.addItem(.separator())
-        let support = menu.addItem(withTitle: "支持与反馈", action: #selector(openSupport), keyEquivalent: "")
-        support.target = self
-        let version = menu.addItem(withTitle: AppInfo.versionLabel, action: #selector(openReleases), keyEquivalent: "")
-        version.target = self
-        let checkUpdates = menu.addItem(withTitle: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
-        checkUpdates.target = self
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        item.menu = menu
+        installStatusMenu()
         item.isVisible = AppPreferences.showMenuBarIcon
         installEditMenu()
         installHotkeys()
+        history.start()
         updater.startAutomaticChecks()
+    }
+
+    private func installStatusMenu() {
+        let menu = NSMenu()
+        let capture = menu.addItem(withTitle: L10n.text("capture.title"), action: #selector(regionCapture), keyEquivalent: "")
+        capture.target = self
+        shortcutItems[.capture] = capture
+        let historyItem = menu.addItem(withTitle: L10n.text("app.history"), action: #selector(showHistory), keyEquivalent: "")
+        historyItem.target = self
+        shortcutItems[.history] = historyItem
+        let settings = menu.addItem(withTitle: L10n.text("common.settings.ellipsis"), action: #selector(showSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(.separator())
+        let support = menu.addItem(withTitle: L10n.text("app.support"), action: #selector(openSupport), keyEquivalent: "")
+        support.target = self
+        let version = menu.addItem(withTitle: AppInfo.versionLabel, action: #selector(openReleases), keyEquivalent: "")
+        version.target = self
+        let checkUpdates = menu.addItem(withTitle: L10n.text("update.check"), action: #selector(checkForUpdates), keyEquivalent: "")
+        checkUpdates.target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: L10n.text("app.quit", AppInfo.name), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        item.menu = menu
+        for action in ShortcutAction.allCases where hotkeys[action] != nil {
+            updateShortcutMenuItem(action, action.shortcut)
+        }
+    }
+
+    private func refreshLocalization() {
+        installStatusMenu()
+        installEditMenu()
+        refreshStatusTooltip()
+        settingsWindow?.refreshLocalization()
+        history.refreshLocalization()
+        updater.refreshLocalization()
+        for pin in pins { pin.refreshLocalization() }
+        for editor in editors { editor.refreshLocalization() }
+        selection?.contentView?.needsDisplay = true
     }
 
     private func installEditMenu() {
         let mainMenu = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        let settings = appMenu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
+        let settings = appMenu.addItem(withTitle: L10n.text("common.settings.ellipsis"), action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "退出 \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: L10n.text("app.quit", AppInfo.name), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         mainMenu.addItem(appItem)
 
         let editItem = NSMenuItem()
-        let editMenu = NSMenu(title: "编辑")
-        for (title, action, key) in [("剪切", "cut:", "x"), ("复制", "copy:", "c"),
-                                     ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] {
+        let editMenu = NSMenu(title: L10n.text("app.edit"))
+        for (title, action, key) in [(L10n.text("common.cut"), "cut:", "x"), (L10n.text("common.copy"), "copy:", "c"),
+                                     (L10n.text("common.paste"), "paste:", "v"), (L10n.text("common.selectAll"), "selectAll:", "a")] {
             editMenu.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
         }
         editItem.submenu = editMenu
@@ -87,11 +105,22 @@ import ScreenCaptureKit
             }
             return noErr
         }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
-        guard status == noErr else { item.button?.toolTip = "\(AppInfo.name) · 全局快捷键无法注册"; return }
-        for action in ShortcutAction.allCases {
-            if let value = action.shortcut, !registerShortcut(action, value) {
-                item.button?.toolTip = "\(AppInfo.name) · 无法注册 \(value.title)"
+        if status == noErr {
+            for action in ShortcutAction.allCases {
+                if let value = action.shortcut { _ = registerShortcut(action, value) }
             }
+        }
+        refreshStatusTooltip()
+    }
+
+    private func refreshStatusTooltip() {
+        if handler == nil {
+            item.button?.toolTip = L10n.text("shortcut.registerAllFailed", AppInfo.name)
+        } else if let unregistered = ShortcutAction.allCases.last(where: { $0.shortcut != nil && hotkeys[$0] == nil }),
+                  let shortcut = unregistered.shortcut {
+            item.button?.toolTip = L10n.text("shortcut.registerFailed", AppInfo.name, shortcut.title)
+        } else {
+            item.button?.toolTip = AppInfo.name
         }
     }
 
@@ -107,9 +136,13 @@ import ScreenCaptureKit
         } else if let old = hotkeys.removeValue(forKey: action) {
             UnregisterEventHotKey(old)
         }
+        updateShortcutMenuItem(action, value)
+        return true
+    }
+
+    private func updateShortcutMenuItem(_ action: ShortcutAction, _ value: CaptureShortcut?) {
         shortcutItems[action]?.keyEquivalent = value?.key ?? ""
         shortcutItems[action]?.keyEquivalentModifierMask = value?.menuModifiers ?? []
-        return true
     }
 
     private func updateShortcut(_ action: ShortcutAction, _ value: CaptureShortcut?) -> Bool {
@@ -122,6 +155,7 @@ import ScreenCaptureKit
             if let value { AppPreferences.shortcut = value }
         case .history: AppPreferences.historyShortcut = value
         }
+        refreshStatusTooltip()
         return true
     }
 
@@ -146,7 +180,8 @@ import ScreenCaptureKit
         let controller = settingsWindow ?? SettingsWindow(
             updateShortcut: { [weak self] in self?.updateShortcut($0, $1) ?? false },
             onMenuBarIconChange: { [weak self] in self?.item.isVisible = $0 },
-            onAutoUpdateChange: { [weak self] in self?.updater.setAutomaticChecksEnabled($0) }
+            onAutoUpdateChange: { [weak self] in self?.updater.setAutomaticChecksEnabled($0) },
+            onLanguageChange: { [weak self] in self?.refreshLocalization() }
         )
         settingsWindow = controller
         NSApp.activate(ignoringOtherApps: true)
@@ -177,7 +212,7 @@ import ScreenCaptureKit
             return
         }
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
-            showError("需要屏幕录制权限", "请在系统设置的「隐私与安全性」中允许 YCapture 录制屏幕，再重新打开应用。")
+            showError(L10n.text("capture.permission.required"), L10n.text("capture.permission.help"))
             return
         }
 
@@ -204,14 +239,14 @@ import ScreenCaptureKit
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 guard let source = CaptureSource(screen: screen, content: content, includedOwnWindowIDs: includedOwnWindowIDs) else {
-                    showError("找不到显示器", "确认显示器连接后，请重试。")
+                    showError(L10n.text("capture.display.missing"), L10n.text("capture.display.retry"))
                     return
                 }
                 let windowTargets = source.windowTargets(in: content, notchID: notchID)
                 let image = try await source.image()
                 showSelection(image: image, source: source, windowTargets: windowTargets)
             } catch {
-                showError("截图失败", error.localizedDescription)
+                showError(L10n.text("capture.failed"), error.localizedDescription)
             }
         }
     }
@@ -236,8 +271,7 @@ import ScreenCaptureKit
                 self.openEditor(image: image, screen: screen, overlay: overlay)
             case .window(let target):
                 guard !self.starting else { return }
-                let overlay = CaptureOverlay(window: window, region: target.region, desktopSnapshot: image)
-                self.captureWindow(target, on: screen, overlay: overlay)
+                self.captureWindow(target, on: screen, in: window, desktopSnapshot: image)
             case nil:
                 self.selection = nil
                 window.orderOut(nil)
@@ -253,8 +287,10 @@ import ScreenCaptureKit
         window.makeFirstResponder(view)
     }
 
-    private func captureWindow(_ target: WindowCaptureTarget, on screen: NSScreen, overlay: CaptureOverlay) {
+    private func captureWindow(_ target: WindowCaptureTarget, on screen: NSScreen, in window: CaptureWindow,
+                               desktopSnapshot: CGImage) {
         starting = true
+        let shadow = AppPreferences.windowShadow
         Task {
             defer {
                 starting = false
@@ -262,15 +298,17 @@ import ScreenCaptureKit
                 updater.presentPendingPromptIfReady()
             }
             do {
-                let image = try await target.image()
-                guard selection === overlay.window else { return }
+                let capture = try await target.image(shadow: shadow)
+                guard selection === window else { return }
                 selection = nil
-                openEditor(image: image, screen: screen, overlay: overlay)
+                let overlay = CaptureOverlay(window: window, region: target.region, desktopSnapshot: desktopSnapshot,
+                                             imageRegion: capture.region)
+                openEditor(image: capture.image, screen: screen, overlay: overlay)
             } catch {
-                guard selection === overlay.window else { return }
+                guard selection === window else { return }
                 selection = nil
-                overlay.window.orderOut(nil)
-                showError("窗口截图失败", error.localizedDescription)
+                window.orderOut(nil)
+                showError(L10n.text("capture.window.failed"), error.localizedDescription)
             }
         }
     }
@@ -351,6 +389,7 @@ import ScreenCaptureKit
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
+        alert.addButton(withTitle: L10n.text("common.ok"))
         alert.runModal()
     }
 }

@@ -11,14 +11,16 @@ enum EditorActionShortcut: String {
 struct CaptureOverlay {
     let window: CaptureWindow
     let region: CGRect
+    let imageRegion: CGRect
     let source: CaptureSource?
     let desktopApp: NSRunningApplication?
     let desktopSnapshot: CGImage?
 
     init(window: CaptureWindow, region: CGRect, source: CaptureSource? = nil,
-         desktopApp: NSRunningApplication? = nil, desktopSnapshot: CGImage? = nil) {
+         desktopApp: NSRunningApplication? = nil, desktopSnapshot: CGImage? = nil, imageRegion: CGRect? = nil) {
         self.window = window
         self.region = region
+        self.imageRegion = imageRegion ?? region
         self.source = source
         self.desktopApp = desktopApp
         self.desktopSnapshot = desktopSnapshot
@@ -35,6 +37,7 @@ final class ScreenshotEditor: NSWindowController {
     private let canvas: AnnotationCanvas
     private let capturedAt = Date()
     private var toolButtons: [ToolbarButton] = []
+    private var actionLabels: [(button: ToolbarButton, label: () -> String)] = []
     private let undoButton = ToolbarButton()
     private let redoButton = ToolbarButton()
     private let pinImage: (PinSnapshot) -> Void
@@ -62,7 +65,7 @@ final class ScreenshotEditor: NSWindowController {
         let available = screen.visibleFrame.insetBy(dx: 12, dy: 12)
         if let overlay {
             let desktop = overlay.source != nil ? image : overlay.desktopSnapshot
-            let size = overlay.source != nil ? screen.frame.size : overlay.region.size
+            let size = overlay.source != nil ? screen.frame.size : overlay.imageRegion.size
             canvas = AnnotationCanvas(image: image, displayScale: size.width / CGFloat(image.width),
                                       backingScale: backingScale, heightScale: size.height / CGFloat(image.height),
                                       annotations: pinnedDocument?.annotations ?? [])
@@ -106,6 +109,19 @@ final class ScreenshotEditor: NSWindowController {
 
     required init?(coder: NSCoder) { nil }
 
+    func refreshLocalization() {
+        for (button, label) in actionLabels { button.updateLabel(label()) }
+        shapeFillSwatch.toolTip = L10n.text("style.fillColor")
+        shapeFillSwatch.setAccessibilityLabel(shapeFillSwatch.toolTip)
+        decorationSwatch.toolTip = L10n.text("style.decorationColor")
+        decorationSwatch.setAccessibilityLabel(decorationSwatch.toolTip)
+        markerSwatch.toolTip = L10n.text("style.markerColor")
+        markerSwatch.setAccessibilityLabel(markerSwatch.toolTip)
+        canvas.refreshLocalization()
+        scrollCapture?.refreshLocalization()
+        refreshOptions()
+    }
+
     private func installOverlay(_ overlay: CaptureOverlay, desktop: CGImage?, screen: NSScreen) {
         let bounds = CGRect(origin: .zero, size: screen.frame.size)
         let region = CGRect(x: overlay.region.minX, y: bounds.height - overlay.region.maxY,
@@ -138,7 +154,11 @@ final class ScreenshotEditor: NSWindowController {
             cropFrame = handles
             updateRegion(region)
         } else {
-            fixedRegion = region
+            let imageRegion = overlay.imageRegion
+            let imageFrame = CGRect(x: imageRegion.minX, y: bounds.height - imageRegion.maxY,
+                                    width: imageRegion.width, height: imageRegion.height)
+            fixedRegion = imageFrame
+            canvas.setFrameOrigin(CGPoint(x: imageFrame.minX - region.minX, y: imageFrame.minY - region.minY))
             viewport.wantsLayer = true
             viewport.layer?.borderColor = NSColor.yuCapAccent.cgColor
             viewport.layer?.borderWidth = 1.5
@@ -176,33 +196,37 @@ final class ScreenshotEditor: NSWindowController {
         let buttonWidth = min(30, floor((available.width - gaps - dividerSpace - 14) / CGFloat(buttonCount)))
         for (index, tool) in DrawingTool.allCases.enumerated() {
             let button = ToolbarButton()
-            configure(button, image: tool.toolbarImage, label: "\(tool.label)  ·  \(tool.shortcut.uppercased())", action: #selector(selectTool(_:)), width: buttonWidth)
+            configureAction(button, image: tool.toolbarImage, label: { "\(tool.label)  ·  \(tool.shortcut.uppercased())" },
+                            action: #selector(selectTool(_:)), width: buttonWidth)
             button.tag = index
             primary.addArrangedSubview(button)
             toolButtons.append(button)
         }
         if canScrollCapture {
             let button = ToolbarButton()
-            configure(button, icon: .scrollCapture, label: "滚动截图（\(EditorActionShortcut.scrollCapture.label)）",
-                      action: #selector(beginScrollCapture), width: buttonWidth)
+            configureAction(button, image: ToolbarIcon.scrollCapture.image,
+                            label: { L10n.text("editor.scroll.shortcut", EditorActionShortcut.scrollCapture.label) },
+                            action: #selector(beginScrollCapture), width: buttonWidth)
             primary.addArrangedSubview(button)
             primary.addArrangedSubview(divider())
         }
-        configure(undoButton, icon: .undo, label: "撤销（⌘Z）", action: #selector(undo), width: buttonWidth)
-        configure(redoButton, icon: .redo, label: "重做（⇧⌘Z）", action: #selector(redo), width: buttonWidth)
+        configureAction(undoButton, image: ToolbarIcon.undo.image, label: { L10n.text("editor.undo") },
+                        action: #selector(undo), width: buttonWidth)
+        configureAction(redoButton, image: ToolbarIcon.redo.image, label: { L10n.text("editor.redo") },
+                        action: #selector(redo), width: buttonWidth)
         primary.addArrangedSubview(undoButton)
         primary.addArrangedSubview(redoButton)
-        let actions: [(ToolbarIcon, String, Selector)] = [
-            (.copy, "复制", #selector(copyImage)),
-            (.save, "保存 PNG", #selector(saveImage)),
-            (.airDrop, "隔空投送（\(EditorActionShortcut.airDrop.label)）", #selector(airDropImage)),
-            (.pin, "钉图", #selector(pin)),
-            (.close, "关闭", #selector(closeEditor)),
-            (.complete, "完成（复制并关闭）", #selector(copyImage))
+        let actions: [(ToolbarIcon, () -> String, Selector)] = [
+            (.copy, { L10n.text("common.copy") }, #selector(copyImage)),
+            (.save, { L10n.text("editor.savePNG") }, #selector(saveImage)),
+            (.airDrop, { L10n.text("editor.airDrop.shortcut", EditorActionShortcut.airDrop.label) }, #selector(airDropImage)),
+            (.pin, { L10n.text("editor.pin") }, #selector(pin)),
+            (.close, { L10n.text("common.close") }, #selector(closeEditor)),
+            (.complete, { L10n.text("editor.done") }, #selector(copyImage))
         ]
         for (icon, label, action) in actions {
             let button = ToolbarButton()
-            configure(button, icon: icon, label: label, action: action, width: buttonWidth)
+            configureAction(button, image: icon.image, label: label, action: action, width: buttonWidth)
             switch icon {
             case .close: button.contentTintColor = .systemRed
             case .complete: button.contentTintColor = .systemGreen
@@ -213,16 +237,16 @@ final class ScreenshotEditor: NSWindowController {
         options.spacing = 6
         options.alignment = .centerY
         options.setContentHuggingPriority(.required, for: .horizontal)
-        configureColorSwatch(colorSwatch, label: "颜色") { [weak self] color in
+        configureColorSwatch(colorSwatch, label: L10n.text("style.color")) { [weak self] color in
             self?.canvas.changeStyle { $0.color = color }
         }
-        configureColorSwatch(shapeFillSwatch, label: "填充颜色") { [weak self] color in
+        configureColorSwatch(shapeFillSwatch, label: L10n.text("style.fillColor")) { [weak self] color in
             self?.canvas.changeStyle { $0.shapeFillColor = color }
         }
-        configureColorSwatch(decorationSwatch, label: "背景或边框颜色") { [weak self] color in
+        configureColorSwatch(decorationSwatch, label: L10n.text("style.decorationColor")) { [weak self] color in
             self?.canvas.changeStyle { $0.decorationColor = color }
         }
-        configureColorSwatch(markerSwatch, label: "备注点和连线颜色") { [weak self] color in
+        configureColorSwatch(markerSwatch, label: L10n.text("style.markerColor")) { [weak self] color in
             self?.canvas.changeStyle { $0.markerColor = color }
         }
 
@@ -270,6 +294,12 @@ final class ScreenshotEditor: NSWindowController {
         configure(button, image: icon.image, label: label, action: action, width: width)
     }
 
+    private func configureAction(_ button: ToolbarButton, image: NSImage?, label: @escaping () -> String,
+                                 action: Selector, width: CGFloat) {
+        configure(button, image: image, label: label(), action: action, width: width)
+        actionLabels.append((button, label))
+    }
+
     private func configure(_ button: ToolbarButton, image: NSImage?, label: String, action: Selector, width: CGFloat) {
         button.configure(image: image, label: label, target: self, action: action, width: width)
     }
@@ -280,7 +310,7 @@ final class ScreenshotEditor: NSWindowController {
         for (index, button) in toolButtons.enumerated() {
             let active = DrawingTool.allCases[index] == tool
             button.isHighlightedTool = active
-            button.setAccessibilityValue(active ? "已选中" : "")
+            button.setAccessibilityValue(active ? L10n.text("common.selected") : "")
         }
         colorPicker.deactivate()
         primarySlider = nil
@@ -301,7 +331,7 @@ final class ScreenshotEditor: NSWindowController {
         if tool.supportsShapeMode {
             addShapeOptions(for: tool, style: style)
         } else if tool.usesColor {
-            let colorLabel = tool.usesText ? "文字颜色" : "颜色"
+            let colorLabel = tool.usesText ? L10n.text("style.textColor") : L10n.text("style.color")
             colorSwatch.color = style.color
             colorSwatch.toolTip = colorLabel
             colorSwatch.setAccessibilityLabel(colorLabel)
@@ -310,7 +340,7 @@ final class ScreenshotEditor: NSWindowController {
         if tool.usesText {
             addIconGroup([.plainText, .solidText, .borderText], labels: TextDecoration.allCases.map(\.label),
                          selection: TextDecoration.allCases.firstIndex(of: style.decoration),
-                         label: "文字背景样式", action: #selector(changeDecoration(_:)))
+                         label: L10n.text("style.textBackground"), action: #selector(changeDecoration(_:)))
             if style.decoration != .plain {
                 decorationSwatch.color = style.decorationColor
                 options.addArrangedSubview(decorationSwatch)
@@ -319,34 +349,34 @@ final class ScreenshotEditor: NSWindowController {
         if tool == .mosaic {
             addIconGroup([.mosaic, .blur], labels: MosaicMode.allCases.map(\.label),
                          selection: MosaicMode.allCases.firstIndex(of: style.mosaicMode),
-                         label: "马赛克模式", action: #selector(changeMosaicMode(_:)))
+                         label: L10n.text("style.mosaicMode"), action: #selector(changeMosaicMode(_:)))
         }
         if tool.supportsCurves {
-            addIconGroup([.line, .curve], labels: ["直线", "曲线 · 拖动中间控制点调整弧度"],
+            addIconGroup([.line, .curve], labels: [L10n.text("style.straight"), L10n.text("style.curve")],
                          selection: style.lineBend == 0 ? 0 : 1,
-                         label: "线形", action: #selector(changeLineShape(_:)))
+                         label: L10n.text("style.lineShape"), action: #selector(changeLineShape(_:)))
         }
         if let label = tool.sizeLabel, !tool.supportsShapeMode || style.shapeMode != .solid {
             if tool == .mosaic && style.mosaicMode == .blurred {
-                addSlider("模糊强度", value: style.blurStrength, range: ToolStyle.blurStrengthRange,
+                addSlider(L10n.text("style.blurStrength"), value: style.blurStrength, range: ToolStyle.blurStrengthRange,
                           action: #selector(changeBlurStrength(_:)))
             } else {
                 addSlider(label, value: style.size, range: tool.sizeRange, action: #selector(changeSize(_:)))
             }
         }
         if tool == .rectangle {
-            addSlider("圆角", value: style.cornerRadius, range: ToolStyle.cornerRadiusRange,
+            addSlider(L10n.text("style.cornerRadius"), value: style.cornerRadius, range: ToolStyle.cornerRadiusRange,
                       action: #selector(changeCornerRadius(_:)))
         }
         if tool.usesOpacity {
-            addSlider(tool == .focus ? "遮罩浓度" : "不透明度", value: style.opacity, range: 10...85,
+            addSlider(tool == .focus ? L10n.text("style.maskOpacity") : L10n.text("style.opacity"), value: style.opacity, range: 10...85,
                       suffix: "%", action: #selector(changeOpacity(_:)))
         }
         if tool == .callout {
             options.addArrangedSubview(divider())
             addIconGroup([.markerDot, .markerRing, .markerDiamond, .markerCounter], labels: CalloutMarker.allCases.map(\.label),
                          selection: CalloutMarker.allCases.firstIndex(of: style.marker),
-                         label: "备注点样式", action: #selector(changeMarker(_:)))
+                         label: L10n.text("style.marker"), action: #selector(changeMarker(_:)))
             markerSwatch.color = style.markerColor
             options.addArrangedSubview(markerSwatch)
         }
@@ -354,11 +384,11 @@ final class ScreenshotEditor: NSWindowController {
             options.addArrangedSubview(divider())
             if tool.usesText {
                 let edit = ToolbarButton()
-                configure(edit, icon: .edit, label: "修改文字（Return）", action: #selector(editText))
+                configure(edit, icon: .edit, label: L10n.text("editor.editText"), action: #selector(editText))
                 options.addArrangedSubview(edit)
             }
             let delete = ToolbarButton()
-            configure(delete, icon: .delete, label: "删除标注（退格）", action: #selector(deleteAnnotation))
+            configure(delete, icon: .delete, label: L10n.text("editor.deleteAnnotation"), action: #selector(deleteAnnotation))
             options.addArrangedSubview(delete)
         }
         floatingToolbar?.showOptions(true)
@@ -368,23 +398,23 @@ final class ScreenshotEditor: NSWindowController {
     private func addShapeOptions(for tool: DrawingTool, style: ToolStyle) {
         let modes = ShapeMode.allCases
         addIconGroup(modes.map { $0.toolbarIcon(for: tool) }, labels: modes.map(\.label),
-                     selection: modes.firstIndex(of: style.shapeMode), label: "形状样式",
+                     selection: modes.firstIndex(of: style.shapeMode), label: L10n.text("style.shape"),
                      action: #selector(changeShapeMode(_:)))
 
         if style.shapeMode != .outline {
             if style.shapeMode == .bordered {
-                addOptionCaption("填充")
+                addOptionCaption(L10n.text("style.fill"))
             }
             shapeFillSwatch.color = style.shapeFillColor
             options.addArrangedSubview(shapeFillSwatch)
         }
         if style.shapeMode != .solid {
             if style.shapeMode == .bordered {
-                addOptionCaption("边框")
+                addOptionCaption(L10n.text("style.border"))
             }
             colorSwatch.color = style.color
-            colorSwatch.toolTip = "边框颜色"
-            colorSwatch.setAccessibilityLabel("边框颜色")
+            colorSwatch.toolTip = L10n.text("style.borderColor")
+            colorSwatch.setAccessibilityLabel(L10n.text("style.borderColor"))
             options.addArrangedSubview(colorSwatch)
         }
     }
@@ -472,7 +502,7 @@ final class ScreenshotEditor: NSWindowController {
             if !self.canvas.isEditingText { self.window?.makeFirstResponder(self.canvas) }
         }
         slider.setAccessibilityLabel(label)
-        slider.toolTip = "\(label) · 可用滚轮调整"
+        slider.toolTip = L10n.text("editor.scrollToAdjust", label)
         if primarySlider == nil { primarySlider = slider }
         slider.suffix = suffix
         slider.readout.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
@@ -565,9 +595,9 @@ final class ScreenshotEditor: NSWindowController {
     }
 
     @objc private func copyImage() {
-        guard let data = png() else { showFailure("无法生成图片"); return }
+        guard let data = png() else { showFailure(L10n.text("editor.imageFailed")); return }
         if copyPNGToClipboard(data) { complete(data) }
-        else { showFailure("复制失败") }
+        else { showFailure(L10n.text("editor.copyFailed")) }
     }
 
     @objc private func saveImage() {
@@ -577,7 +607,7 @@ final class ScreenshotEditor: NSWindowController {
         let template = AppPreferences.nameTemplate
         let hidesOverlay = overlay != nil
         if !AppPreferences.confirmSaveLocation {
-            guard let data = png() else { showFailure("无法生成图片"); return }
+            guard let data = png() else { showFailure(L10n.text("editor.imageFailed")); return }
             do {
                 try template.writePNG(data, for: capturedAt, in: folder)
                 complete(data)
@@ -606,7 +636,7 @@ final class ScreenshotEditor: NSWindowController {
                         NSApp.presentError(error)
                     }
                 } else {
-                    self.showFailure("无法生成图片")
+                    self.showFailure(L10n.text("editor.imageFailed"))
                 }
             }
             if hidesOverlay { self.window?.makeKeyAndOrderFront(nil) }
@@ -621,10 +651,10 @@ final class ScreenshotEditor: NSWindowController {
     }
 
     @objc private func airDropImage() {
-        guard let data = png() else { showFailure("无法生成图片"); return }
+        guard let data = png() else { showFailure(L10n.text("editor.imageFailed")); return }
         colorPicker.deactivate()
         guard let service = NSSharingService(named: .sendViaAirDrop) else {
-            showFailure("当前无法使用隔空投送，请检查 Wi-Fi 与蓝牙设置。")
+            showFailure(L10n.text("editor.airDrop.unavailable"))
             return
         }
         let tempRoot = FileManager.default.temporaryDirectory.appendingPathComponent("YCapture-AirDrop", isDirectory: true)
@@ -641,7 +671,7 @@ final class ScreenshotEditor: NSWindowController {
         }
         guard service.canPerform(withItems: [fileURL]) else {
             try? FileManager.default.removeItem(at: directory)
-            showFailure("当前无法使用隔空投送，请检查 Wi-Fi 与蓝牙设置。")
+            showFailure(L10n.text("editor.airDrop.unavailable"))
             return
         }
         let session = AirDropShareSession(service: service, directory: directory, root: tempRoot)
@@ -653,7 +683,7 @@ final class ScreenshotEditor: NSWindowController {
     @objc private func pin() {
         let crop = cropFrame?.region
         guard let preview = canvas.output(crop: crop), let document = canvas.document(crop: crop) else {
-            showFailure("无法生成图片")
+            showFailure(L10n.text("editor.imageFailed"))
             return
         }
         let screenFrame = (crop ?? fixedRegion).flatMap { window?.convertToScreen($0) }
@@ -667,6 +697,7 @@ final class ScreenshotEditor: NSWindowController {
     private func showFailure(_ message: String) {
         let alert = NSAlert()
         alert.messageText = message
+        alert.addButton(withTitle: L10n.text("common.ok"))
         alert.runModal()
     }
 
@@ -750,9 +781,7 @@ final class ToolbarButton: NSButton {
 
     func configure(image: NSImage?, label: String, target: AnyObject, action: Selector, width: CGFloat) {
         self.image = image
-        title = image == nil ? label : ""
-        toolTip = label
-        setAccessibilityLabel(label)
+        updateLabel(label)
         isBordered = false
         self.target = target
         self.action = action
@@ -761,6 +790,12 @@ final class ToolbarButton: NSButton {
         heightAnchor.constraint(equalToConstant: 29).isActive = true
         widthAnchor.constraint(equalToConstant: width).isActive = true
         wantsLayer = true
+    }
+
+    func updateLabel(_ label: String) {
+        title = image == nil ? label : ""
+        toolTip = label
+        setAccessibilityLabel(label)
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -808,7 +843,7 @@ private final class ToolbarColorSwatch: NSView {
         super.init(frame: frameRect)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("选择颜色")
+        setAccessibilityLabel(L10n.text("style.chooseColor"))
     }
 
     required init?(coder: NSCoder) { nil }
@@ -1068,7 +1103,7 @@ private struct ColorPaletteView: View {
 
             Divider()
 
-            Button("更多颜色…", action: onOpenMoreColors)
+            Button(L10n.text("style.moreColors"), action: onOpenMoreColors)
                 .buttonStyle(.plain)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
@@ -1226,8 +1261,9 @@ private final class AirDropShareSession: NSObject, NSSharingServiceDelegate {
         guard !(nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError) else { return }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "隔空投送失败"
+        alert.messageText = L10n.text("editor.airDrop.failed")
         alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: L10n.text("common.ok"))
         alert.runModal()
     }
 

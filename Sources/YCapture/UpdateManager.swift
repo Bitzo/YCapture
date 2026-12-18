@@ -124,9 +124,9 @@ private enum DownloadError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidResponse: "服务器返回异常状态，无法下载安装包。"
-        case .invalidSize: "下载文件校验失败，请重试或前往发布页下载。"
-        case .cancelled: "下载已取消。"
+        case .invalidResponse: L10n.text("update.error.response")
+        case .invalidSize: L10n.text("update.error.size")
+        case .cancelled: L10n.text("update.error.cancelled")
         }
     }
 }
@@ -258,6 +258,10 @@ final class UpdateManager {
         self.canPresentPrompt = canPresentPrompt
     }
 
+    func refreshLocalization() {
+        promptWindow?.refreshLocalization()
+    }
+
     func startAutomaticChecks() {
         setAutomaticChecksEnabled(AppPreferences.autoDownloadUpdates)
         guard AppPreferences.autoDownloadUpdates else { return }
@@ -310,13 +314,13 @@ final class UpdateManager {
                 switch outcome {
                 case .noReleases:
                     if manual {
-                        self.showInfoAlert(title: "已是最新版本",
-                                           message: "当前版本 \(AppInfo.displayVersion()) 暂无可用的更新版本。")
+                        self.showInfoAlert(title: L10n.text("update.upToDate"),
+                                           message: L10n.text("update.noRelease", AppInfo.displayVersion()))
                     }
                 case .upToDate:
                     if manual {
-                        self.showInfoAlert(title: "已是最新版本",
-                                           message: "当前版本 \(AppInfo.displayVersion()) 已经是最新版本。")
+                        self.showInfoAlert(title: L10n.text("update.upToDate"),
+                                           message: L10n.text("update.latest", AppInfo.displayVersion()))
                     }
                 case .available(let release):
                     if manual {
@@ -385,7 +389,7 @@ final class UpdateManager {
             return AppVersion(release.version) > AppVersion(AppInfo.version) ? .available(release) : .upToDate
         default:
             throw NSError(domain: "YCapture.Update", code: http.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: "GitHub 返回状态码 \(http.statusCode)，请稍后重试。"])
+                          userInfo: [NSLocalizedDescriptionKey: L10n.text("update.error.http", http.statusCode)])
         }
     }
 
@@ -452,16 +456,17 @@ final class UpdateManager {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
+        alert.addButton(withTitle: L10n.text("common.ok"))
         alert.runModal()
     }
 
     private func showFailureAlert(message: String) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "检查更新失败"
+        alert.messageText = L10n.text("update.checkFailed")
         alert.informativeText = message
-        alert.addButton(withTitle: "好")
-        alert.addButton(withTitle: "打开发布页")
+        alert.addButton(withTitle: L10n.text("common.ok"))
+        alert.addButton(withTitle: L10n.text("update.openRelease"))
         if alert.runModal() == .alertSecondButtonReturn {
             NSWorkspace.shared.open(AppInfo.releasesURL)
         }
@@ -501,7 +506,7 @@ private final class UpdatePromptWindow: NSWindowController, NSWindowDelegate {
 
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 470, height: 380),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "软件更新"
+        window.title = L10n.text("update.title")
         window.isReleasedWhenClosed = false
         super.init(window: window)
         let view = UpdatePromptView(
@@ -516,6 +521,11 @@ private final class UpdatePromptWindow: NSWindowController, NSWindowDelegate {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func refreshLocalization() {
+        window?.title = L10n.text("update.title")
+        model.objectWillChange.send()
+    }
 
     override func showWindow(_ sender: Any?) {
         let wasVisible = window?.isVisible == true
@@ -590,9 +600,9 @@ private struct UpdatePromptView: View {
     let onClose: () -> Void
 
     private var primaryTitle: String {
-        if model.downloadedDMG != nil { return "立即安装" }
-        if model.isDownloading { return "正在下载…" }
-        return model.release.asset != nil ? "下载并安装" : "前往下载"
+        if model.downloadedDMG != nil { return L10n.text("update.install") }
+        if model.isDownloading { return L10n.text("update.downloading") }
+        return model.release.asset != nil ? L10n.text("update.downloadAndInstall") : L10n.text("update.getDownload")
     }
 
     var body: some View {
@@ -605,14 +615,14 @@ private struct UpdatePromptView: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("发现新版本 \(AppInfo.name) \(AppInfo.displayVersion(model.release.version))")
+                    Text(L10n.text("update.available", AppInfo.name, AppInfo.displayVersion(model.release.version)))
                         .font(.headline)
                     HStack(spacing: 8) {
-                        Text("当前版本 \(AppInfo.displayVersion()) → 新版本 \(AppInfo.displayVersion(model.release.version))")
+                        Text(L10n.text("update.versions", AppInfo.displayVersion(), AppInfo.displayVersion(model.release.version)))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         if model.downloadedDMG != nil {
-                            Text("安装包已就绪")
+                            Text(L10n.text("update.ready"))
                                 .font(.caption2.weight(.medium))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
@@ -625,7 +635,7 @@ private struct UpdatePromptView: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("更新日志")
+                Text(L10n.text("update.notes"))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
 
@@ -653,7 +663,7 @@ private struct UpdatePromptView: View {
                     } else {
                         ProgressView()
                             .controlSize(.small)
-                        Text("正在下载安装包…")
+                        Text(L10n.text("update.downloadingInstaller"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -663,18 +673,18 @@ private struct UpdatePromptView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             } else if model.downloadedDMG != nil {
-                Text("点击「立即安装」打开镜像后，将 YCapture.app 拖入「应用程序」替换即可。")
+                Text(L10n.text("update.install.help"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             HStack {
                 if model.allowSkip && !model.isDownloading {
-                    Button("跳过此版本", action: onSkipVersion)
+                    Button(L10n.text("update.skip"), action: onSkipVersion)
                 }
-                Button("前往发布页", action: onOpenReleasePage)
+                Button(L10n.text("update.releasePage"), action: onOpenReleasePage)
                 Spacer()
-                Button(model.isDownloading ? "取消" : "稍后提醒", role: .cancel, action: onClose)
+                Button(model.isDownloading ? L10n.text("common.cancel") : L10n.text("update.later"), role: .cancel, action: onClose)
                 Button(primaryTitle, action: onPrimaryAction)
                     .buttonStyle(.borderedProminent)
                     .disabled(model.isDownloading)
@@ -691,7 +701,7 @@ private struct UpdatePromptView: View {
         let written = ByteCountFormatter.string(fromByteCount: model.bytesWritten, countStyle: .file)
         let total = ByteCountFormatter.string(fromByteCount: model.totalBytes, countStyle: .file)
         let percent = model.totalBytes > 0 ? Int((Double(model.bytesWritten) / Double(model.totalBytes) * 100).rounded()) : 0
-        return "正在下载：\(written) / \(total)（\(percent)%）"
+        return L10n.text("update.progress", written, total, percent)
     }
 }
 
@@ -735,7 +745,7 @@ private struct ReleaseNotesView: View {
 
     var body: some View {
         if blocks.isEmpty {
-            Text("暂无详细更新说明，可前往发布页查看完整记录。")
+            Text(L10n.text("update.noNotes"))
                 .font(.callout)
                 .foregroundStyle(.secondary)
         } else {

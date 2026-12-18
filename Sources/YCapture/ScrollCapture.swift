@@ -7,10 +7,14 @@ import AppKit
     private let panel: NSPanel
     private let previewWindow: NSWindow
     private let preview = NSImageView()
-    private let status = NSTextField(labelWithString: "正在读取选区…")
+    private let status = NSTextField(labelWithString: L10n.text("scroll.reading"))
     private let vertical = ToolbarButton()
     private let horizontal = ToolbarButton()
+    private let back = ToolbarButton()
     private let finish = ToolbarButton()
+    private var statusKey: String? = "scroll.reading" {
+        didSet { updateStatus() }
+    }
     private var axis: ScrollStitcher.Axis = .vertical
     private var stitcher: ScrollStitcher?
     private var liveSource: CaptureSource?
@@ -61,7 +65,7 @@ import AppKit
         let previewCard = Self.card(size: previewFrame.size)
         preview.frame = previewCard.bounds.insetBy(dx: 6, dy: 6)
         preview.imageScaling = .scaleProportionallyUpOrDown
-        preview.setAccessibilityLabel("滚动截图预览")
+        preview.setAccessibilityLabel(L10n.text("scroll.preview"))
         previewCard.addSubview(preview)
         previewWindow.contentView = previewCard
     }
@@ -84,15 +88,14 @@ import AppKit
 
     private func makeControls(size: CGSize) -> NSView {
         let card = Self.card(size: size)
-        let back = ToolbarButton()
         let buttons: [(ToolbarButton, ToolbarIcon, String, Selector)] = [
-            (vertical, .scrollCapture, "纵向滚动", #selector(changeDirection(_:))),
-            (horizontal, .scrollHorizontal, "横向滚动", #selector(changeDirection(_:))),
-            (back, .back, "返回选区", #selector(goBack)),
-            (finish, .complete, "确认并复制截图", #selector(confirm))
+            (vertical, .scrollCapture, "scroll.vertical", #selector(changeDirection(_:))),
+            (horizontal, .scrollHorizontal, "scroll.horizontal", #selector(changeDirection(_:))),
+            (back, .back, "scroll.back", #selector(goBack)),
+            (finish, .complete, "scroll.confirm", #selector(confirm))
         ]
-        for (button, icon, label, action) in buttons {
-            button.configure(image: icon.image, label: label, target: self, action: action, width: 31)
+        for (button, icon, key, action) in buttons {
+            button.configure(image: icon.image, label: L10n.text(key), target: self, action: action, width: 31)
         }
         updateDirectionButtons()
         back.contentTintColor = .systemRed
@@ -112,6 +115,16 @@ import AppKit
             controls.topAnchor.constraint(equalTo: card.topAnchor, constant: 5)
         ])
         return card
+    }
+
+    func refreshLocalization() {
+        vertical.updateLabel(L10n.text("scroll.vertical"))
+        horizontal.updateLabel(L10n.text("scroll.horizontal"))
+        back.updateLabel(L10n.text("scroll.back"))
+        finish.updateLabel(L10n.text("scroll.confirm"))
+        preview.setAccessibilityLabel(L10n.text("scroll.preview"))
+        updateDirectionButtons()
+        updateStatus()
     }
 
     private static func card(size: CGSize) -> NSView {
@@ -167,17 +180,17 @@ import AppKit
         stitcher = nil
         finish.isEnabled = false
         preview.image = nil
-        status.stringValue = "已切换方向，从当前画面重新开始"
+        statusKey = "scroll.directionChanged"
         startSampling()
     }
 
-    private var scrollHint: String { axis == .vertical ? "在选区内上下慢滚" : "在选区内左右慢滚" }
+    private var scrollHint: String { axis == .vertical ? L10n.text("scroll.vertical.help") : L10n.text("scroll.horizontal.help") }
 
     private func updateDirectionButtons() {
         vertical.isHighlightedTool = axis == .vertical
         horizontal.isHighlightedTool = axis == .horizontal
-        vertical.setAccessibilityValue(axis == .vertical ? "已选中" : "")
-        horizontal.setAccessibilityValue(axis == .horizontal ? "已选中" : "")
+        vertical.setAccessibilityValue(axis == .vertical ? L10n.text("common.selected") : "")
+        horizontal.setAccessibilityValue(axis == .horizontal ? L10n.text("common.selected") : "")
     }
 
     private func captureFrame() async throws -> CGImage {
@@ -205,7 +218,7 @@ import AppKit
                     return
                 } catch {
                     guard !Task.isCancelled else { return }
-                    self?.status.stringValue = "暂时无法读取选区，正在重试…"
+                    self?.statusKey = "scroll.readRetryTemporary"
                 }
             }
         }
@@ -218,27 +231,31 @@ import AppKit
                 finish.isEnabled = true
                 updatePreview()
             } else {
-                status.stringValue = "无法读取选区，正在重试…"
+                statusKey = "scroll.readRetry"
             }
             return
         }
         switch stitcher?.append(frame) {
         case .appended: updatePreview()
-        case .unmatched: status.stringValue = "未找到重叠，往回滚一点再继续"
-        case .full: status.stringValue = "已达到尺寸上限，可以确认"
-        case .unchanged: showProgress()
+        case .unmatched: statusKey = "scroll.unmatched"
+        case .full: statusKey = "scroll.limit"
+        case .unchanged: statusKey = nil
         case nil: break
         }
     }
 
-    private func showProgress() {
-        guard let stitcher else { return }
-        status.stringValue = "\(stitcher.width) × \(stitcher.height) px  ·  \(scrollHint)"
+    private func updateStatus() {
+        if let statusKey {
+            status.stringValue = L10n.text(statusKey)
+        } else if let stitcher {
+            status.stringValue = "\(stitcher.width) × \(stitcher.height) px  ·  \(scrollHint)"
+        }
+        status.toolTip = status.stringValue
     }
 
     private func updatePreview() {
         guard let stitcher else { return }
-        showProgress()
+        statusKey = nil
         let scale = source.screen.backingScaleFactor
         guard let image = stitcher.preview(maxWidth: Int(preview.bounds.width * scale),
                                            maxHeight: Int(preview.bounds.height * scale)) else { return }
@@ -250,7 +267,7 @@ import AppKit
         guard !finishing, stitcher != nil else { return }
         finishing = true
         finish.isEnabled = false
-        status.stringValue = "正在生成长图…"
+        statusKey = "scroll.processing"
         let previous = sampling
         previous?.cancel()
         sampling = Task { [weak self] in
@@ -265,7 +282,7 @@ import AppKit
                   copyPNGToClipboard(data) else {
                 self.finishing = false
                 self.finish.isEnabled = true
-                self.status.stringValue = "复制失败，可以再次确认"
+                self.statusKey = "scroll.copyRetry"
                 return
             }
             self.stop(data)

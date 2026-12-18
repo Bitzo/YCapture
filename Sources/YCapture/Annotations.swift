@@ -21,33 +21,33 @@ enum DrawingTool: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .arrow: "箭头"
-        case .rectangle: "矩形"
-        case .ellipse: "圆形"
-        case .line: "线条"
-        case .pen: "画笔"
-        case .highlight: "荧光笔"
-        case .text: "文本"
-        case .number: "计数点"
-        case .callout: "备注"
-        case .mosaic: "马赛克"
-        case .focus: "聚焦"
+        case .arrow: L10n.text("tool.arrow")
+        case .rectangle: L10n.text("tool.rectangle")
+        case .ellipse: L10n.text("tool.ellipse")
+        case .line: L10n.text("tool.line")
+        case .pen: L10n.text("tool.pen")
+        case .highlight: L10n.text("tool.highlight")
+        case .text: L10n.text("common.text")
+        case .number: L10n.text("tool.number")
+        case .callout: L10n.text("tool.callout")
+        case .mosaic: L10n.text("tool.mosaic")
+        case .focus: L10n.text("tool.focus")
         }
     }
 
     var summary: String {
         switch self {
-        case .rectangle: "绘制矩形框，可调节圆角，按住 Shift 可约束为正方形"
-        case .ellipse: "绘制圆形或椭圆，按住 Shift 可约束为正圆"
-        case .line: "绘制直线或曲线，拖动中间控制点调整弧度"
-        case .arrow: "绘制直线或曲线箭头，拖动中间控制点调整弧度"
-        case .pen: "自由手绘线条，可调节颜色与粗细"
-        case .highlight: "半透明荧光标记，可调节颜色、粗细与不透明度"
-        case .text: "添加文字说明，支持纯文字、实底与边框样式"
-        case .number: "放置自动递增的序号圆点，删除后自动补号"
-        case .callout: "带指引线的文字备注，可自定义标记点与文字样式"
-        case .mosaic: "遮盖敏感信息，支持像素块与高斯模糊模式"
-        case .focus: "高亮突出选定区域并压暗周围画面"
+        case .rectangle: L10n.text("tool.rectangle.help")
+        case .ellipse: L10n.text("tool.ellipse.help")
+        case .line: L10n.text("tool.line.help")
+        case .arrow: L10n.text("tool.arrow.help")
+        case .pen: L10n.text("tool.pen.help")
+        case .highlight: L10n.text("tool.highlight.help")
+        case .text: L10n.text("tool.text.help")
+        case .number: L10n.text("tool.number.help")
+        case .callout: L10n.text("tool.callout.help")
+        case .mosaic: L10n.text("tool.mosaic.help")
+        case .focus: L10n.text("tool.focus.help")
         }
     }
 }
@@ -87,7 +87,6 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
     private var draft: Annotation?
     private var textEditor: NSTextView?
     private var textWidthHandle: TextWidthHandle?
-    private let textPlaceholder = "输入文字"
     private var editingText: Annotation?
     private var calloutAnchor: CGPoint?
     private var calloutPreview: CGPoint?
@@ -610,12 +609,18 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
 
     private func editingPreview() -> Annotation? {
         guard var preview = editingText, let editor = textEditor else { return nil }
-        preview.text = editor.string.isEmpty ? textPlaceholder : editor.string
+        preview.text = editor.string.isEmpty ? L10n.text("editor.text.placeholder") : editor.string
         constrainLabelWidth(&preview)
         if editor.string.isEmpty {
             preview.style.color = preview.style.color.withAlphaComponent(0.55)
         }
         return preview
+    }
+
+    func refreshLocalization() {
+        textWidthHandle?.toolTip = L10n.text("editor.text.resize")
+        if textEditor != nil { layoutTextEditor() }
+        needsDisplay = true
     }
 
     private func constrainLabelWidth(_ annotation: inout Annotation) {
@@ -839,7 +844,7 @@ private final class TextWidthHandle: NSView {
     init(resize: @escaping (CGFloat) -> Void) {
         self.resize = resize
         super.init(frame: .zero)
-        toolTip = "拖动调整文字宽度"
+        toolTip = L10n.text("editor.text.resize")
     }
 
     required init?(coder: NSCoder) { nil }

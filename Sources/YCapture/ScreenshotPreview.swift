@@ -97,10 +97,10 @@ final class ScreenshotPreview: NSImageView, NSDraggingSource, NSSharingServicePi
         pressLocation = nil
         timer?.invalidate()
         let menu = NSMenu()
-        for (title, action) in [("预览", #selector(previewShot)),
-                                ("复制", #selector(copyShot)), ("保存", #selector(saveShot)),
-                                ("分享", #selector(shareShot)), ("关闭", #selector(hideShot))] {
-            if title == "关闭" { menu.addItem(.separator()) }
+        for (title, action) in [(L10n.text("common.preview"), #selector(previewShot)),
+                                (L10n.text("common.copy"), #selector(copyShot)), (L10n.text("common.save"), #selector(saveShot)),
+                                (L10n.text("common.share"), #selector(shareShot)), (L10n.text("common.close"), #selector(hideShot))] {
+            if action == #selector(hideShot) { menu.addItem(.separator()) }
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
         trackingMenu = true
@@ -193,7 +193,7 @@ final class OriginalScreenshotWindow: NSWindow {
                           width: size.width, height: size.height)
         super.init(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                    backing: .buffered, defer: false)
-        title = "截图预览"
+        title = L10n.text("preview.title")
         isReleasedWhenClosed = false
         minSize = NSSize(width: 240, height: 160)
         collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]

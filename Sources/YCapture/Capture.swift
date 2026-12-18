@@ -86,7 +86,7 @@ struct WindowCaptureTarget {
     let window: SCWindow
     let region: CGRect
 
-    func image() async throws -> CGImage {
+    func image(shadow: WindowShadowSettings) async throws -> (image: CGImage, region: CGRect) {
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let size = filter.contentRect.size
         let scale = CGFloat(filter.pointPixelScale)
@@ -96,8 +96,35 @@ struct WindowCaptureTarget {
         config.showsCursor = false
         config.ignoreShadowsSingleWindow = true
         config.ignoreGlobalClipSingleWindow = true
-        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        return renderWindowShadow(image: image, region: region, scale: scale, settings: shadow)
     }
+}
+
+func renderWindowShadow(image: CGImage, region: CGRect, scale: CGFloat, settings: WindowShadowSettings)
+    -> (image: CGImage, region: CGRect) {
+    guard settings.enabled else { return (image, region) }
+
+    let blur = CGFloat(settings.blur) * scale
+    let offset = CGFloat(settings.offset) * scale
+    // Leave transparent padding beyond the soft edge of the shadow.
+    let padding = Int(ceil(blur * 1.5))
+    let upperPadding = max(0, padding - Int(floor(offset)))
+    let lowerPadding = padding + Int(ceil(offset))
+    guard let context = makeBitmap(width: image.width + padding * 2,
+                                   height: image.height + upperPadding + lowerPadding) else { return (image, region) }
+    context.setShadow(offset: CGSize(width: 0, height: -offset), blur: blur,
+                      color: CGColor(gray: 0, alpha: CGFloat(settings.opacity) / 100))
+    context.draw(image, in: CGRect(x: padding, y: lowerPadding, width: image.width, height: image.height))
+    guard let result = context.makeImage() else { return (image, region) }
+
+    // Convert the padding to overlay coordinates so the captured window stays in place.
+    let xScale = region.width / CGFloat(image.width)
+    let yScale = region.height / CGFloat(image.height)
+    let expanded = CGRect(x: region.minX - CGFloat(padding) * xScale,
+                          y: region.minY - CGFloat(upperPadding) * yScale,
+                          width: CGFloat(result.width) * xScale, height: CGFloat(result.height) * yScale)
+    return (result, expanded)
 }
 
 enum CaptureSelection {
@@ -195,11 +222,11 @@ final class SelectionView: NSView {
         }
         let help: String
         if didDrag {
-            help = "松开鼠标开始标注  ·  Esc 取消"
+            help = L10n.text("capture.hint.release")
         } else if windowTargets.isEmpty {
-            help = "拖动框选  ·  F 当前屏幕  ·  Esc 取消"
+            help = L10n.text("capture.hint.region")
         } else {
-            help = "单击截窗口  ·  拖动框选  ·  F 当前屏幕  ·  Esc 取消"
+            help = L10n.text("capture.hint.window")
         }
         let text = NSAttributedString(string: help, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.white

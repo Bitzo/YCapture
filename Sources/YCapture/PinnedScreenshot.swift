@@ -60,6 +60,8 @@ final class PinnedScreenshot: NSPanel {
         pinView.isCapturing = capture
     }
 
+    func refreshLocalization() { pinView.refreshLocalization() }
+
     func replace(with snapshot: PinSnapshot) {
         document = snapshot.document
         pinView.setImage(snapshot.preview)
@@ -123,6 +125,8 @@ private final class PinnedImageView: NSView {
     private let opacityBadge = NSView()
     private let closeBadge = NSView()
     private let readout = PinOpacityReadout()
+    private lazy var edit = control(.edit, action: #selector(editPin))
+    private lazy var close = control(.close, action: #selector(closePin))
     var isCapturing = false {
         didSet {
             needsLayout = true
@@ -143,15 +147,13 @@ private final class PinnedImageView: NSView {
         configureBadge(closeBadge, radius: 9)
         addGestureRecognizer(NSMagnificationGestureRecognizer(target: self, action: #selector(magnifyPin(_:))))
 
-        let edit = control(.edit, label: "标注", action: #selector(editPin))
         edit.frame = CGRect(x: 0, y: 0, width: 28, height: 28)
         editBadge.addSubview(edit)
-        readout.toolTip = "滚动鼠标滚轮调整不透明度"
         opacityBadge.addSubview(readout)
 
-        let close = control(.close, label: "关闭钉图", action: #selector(closePin))
         close.frame = CGRect(x: 0, y: 0, width: 28, height: 28)
         closeBadge.addSubview(close)
+        refreshLocalization()
         updateOpacity()
     }
 
@@ -304,8 +306,8 @@ private final class PinnedImageView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
-        menu.addItem(withTitle: "标注", action: #selector(editPin), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "关闭钉图", action: #selector(closePin), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.text("pin.annotate"), action: #selector(editPin), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.text("pin.close"), action: #selector(closePin), keyEquivalent: "").target = self
         return menu
     }
 
@@ -330,12 +332,20 @@ private final class PinnedImageView: NSView {
         addSubview(badge)
     }
 
-    private func control(_ icon: ToolbarIcon, label: String, action: Selector) -> NSButton {
+    func refreshLocalization() {
+        for (button, key) in [(edit, "pin.annotate"), (close, "pin.close")] {
+            let label = L10n.text(key)
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
+        }
+        readout.toolTip = L10n.text("pin.scrollOpacity")
+        readout.setAccessibilityLabel(L10n.text("style.opacity"))
+    }
+
+    private func control(_ icon: ToolbarIcon, action: Selector) -> NSButton {
         let button = PinButton(image: icon.image, target: self, action: action)
         button.isBordered = false
         button.contentTintColor = .white
-        button.toolTip = label
-        button.setAccessibilityLabel(label)
         return button
     }
 
@@ -374,7 +384,6 @@ private final class PinOpacityReadout: NSView {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
-        setAccessibilityLabel("不透明度")
     }
 
     required init?(coder: NSCoder) { nil }

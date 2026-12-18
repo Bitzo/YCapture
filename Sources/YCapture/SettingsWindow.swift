@@ -16,12 +16,12 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     }
 
     init(updateShortcut: @escaping (ShortcutAction, CaptureShortcut?) -> Bool, onMenuBarIconChange: @escaping (Bool) -> Void,
-         onAutoUpdateChange: @escaping (Bool) -> Void) {
+         onAutoUpdateChange: @escaping (Bool) -> Void, onLanguageChange: @escaping () -> Void) {
         model = SettingsModel(updateShortcut: updateShortcut, onMenuBarIconChange: onMenuBarIconChange,
-                              onAutoUpdateChange: onAutoUpdateChange)
+                              onAutoUpdateChange: onAutoUpdateChange, onLanguageChange: onLanguageChange)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: SettingsView.size),
                               styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-        window.title = "YCapture 设置"
+        window.title = L10n.text("settings.title")
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.contentViewController = NSHostingController(rootView: SettingsView(model: model))
@@ -42,6 +42,8 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     func stopKeyboardCapture() { model.stopRecording() }
 
+    func refreshLocalization() { window?.title = L10n.text("settings.title") }
+
     func windowDidBecomeKey(_ notification: Notification) { model.refreshScreenCaptureAccess() }
 
     func windowDidResignKey(_ notification: Notification) { stopKeyboardCapture() }
@@ -56,9 +58,20 @@ private final class SettingsModel: ObservableObject {
     @Published private(set) var template = AppPreferences.nameTemplate
     @Published private(set) var loginStatus = SMAppService.mainApp.status
     @Published private(set) var showMenuBarIcon = AppPreferences.showMenuBarIcon
+    @Published var language = L10n.selection {
+        didSet {
+            guard language != oldValue else { return }
+            stopRecording()
+            L10n.select(language)
+            onLanguageChange()
+        }
+    }
     @Published private(set) var confirmSaveLocation = AppPreferences.confirmSaveLocation
+    @Published var windowShadow = AppPreferences.windowShadow {
+        didSet { AppPreferences.windowShadow = windowShadow }
+    }
     @Published private(set) var hasScreenCaptureAccess = CGPreflightScreenCaptureAccess()
-    @Published private(set) var screenCaptureHint: String?
+    @Published private(set) var screenCaptureHintKey: String?
     @Published private(set) var autoDownloadUpdates = AppPreferences.autoDownloadUpdates
     @Published private(set) var recording: ShortcutAction?
     @Published private(set) var historyShortcut = AppPreferences.historyShortcut
@@ -70,13 +83,15 @@ private final class SettingsModel: ObservableObject {
     private let updateShortcut: (ShortcutAction, CaptureShortcut?) -> Bool
     private let onMenuBarIconChange: (Bool) -> Void
     private let onAutoUpdateChange: (Bool) -> Void
+    private let onLanguageChange: () -> Void
     private var monitor: Any?
 
     init(updateShortcut: @escaping (ShortcutAction, CaptureShortcut?) -> Bool, onMenuBarIconChange: @escaping (Bool) -> Void,
-         onAutoUpdateChange: @escaping (Bool) -> Void) {
+         onAutoUpdateChange: @escaping (Bool) -> Void, onLanguageChange: @escaping () -> Void) {
         self.updateShortcut = updateShortcut
         self.onMenuBarIconChange = onMenuBarIconChange
         self.onAutoUpdateChange = onAutoUpdateChange
+        self.onLanguageChange = onLanguageChange
     }
 
     func recordShortcut(_ action: ShortcutAction) {
@@ -110,11 +125,11 @@ private final class SettingsModel: ObservableObject {
     func applyShortcut(_ value: CaptureShortcut, to action: ShortcutAction) {
         let other = action == .capture ? historyShortcut : shortcut
         if other?.keyCode == value.keyCode && other?.modifiers == value.modifiers {
-            message = "截图和历史记录不能使用相同的快捷键"
+            message = L10n.text("settings.shortcut.conflict")
             return
         }
         guard updateShortcut(action, value) else {
-            message = "无法注册 \(value.title)。它可能已被其他应用或系统使用。"
+            message = L10n.text("settings.shortcut.failed", value.title)
             return
         }
         if action == .capture { shortcut = value }
@@ -130,7 +145,7 @@ private final class SettingsModel: ObservableObject {
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
         panel.directoryURL = folder
-        panel.prompt = "选择"
+        panel.prompt = L10n.text("common.choose")
         panel.beginSheetModal(for: window) { [weak self] result in
             guard let self, result == .OK, let url = panel.url else { return }
             AppPreferences.saveFolder = url
@@ -168,7 +183,7 @@ private final class SettingsModel: ObservableObject {
 
     func refreshScreenCaptureAccess() {
         hasScreenCaptureAccess = CGPreflightScreenCaptureAccess()
-        if hasScreenCaptureAccess { screenCaptureHint = nil }
+        if hasScreenCaptureAccess { screenCaptureHintKey = nil }
     }
 
     func requestScreenCaptureAccess() {
@@ -177,7 +192,7 @@ private final class SettingsModel: ObservableObject {
         refreshScreenCaptureAccess()
         guard !hasScreenCaptureAccess else { return }
         if accessGranted {
-            screenCaptureHint = "请重新打开 YCapture，让屏幕录制权限生效。"
+            screenCaptureHintKey = "settings.permission.reopen"
         } else {
             openScreenCaptureSettings()
         }
@@ -185,10 +200,10 @@ private final class SettingsModel: ObservableObject {
 
     func openScreenCaptureSettings() {
         stopRecording()
-        screenCaptureHint = "请在系统设置中为 YCapture 开启屏幕录制权限，再按系统提示重新打开应用。"
+        screenCaptureHintKey = "settings.permission.enable"
         let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
         if !NSWorkspace.shared.open(url) {
-            message = "请在系统设置的「隐私与安全性」中找到「屏幕录制」或「屏幕与系统音频录制」，为 YCapture 开启权限。"
+            message = L10n.text("settings.permission.find")
         }
     }
 
@@ -200,22 +215,24 @@ private final class SettingsModel: ObservableObject {
 }
 
 private enum SettingsPage: CaseIterable {
-    case general, tools, history, about
+    case general, capture, history, shortcuts, about
 
     var title: String {
         switch self {
-        case .general: "通用"
-        case .tools: "工具"
-        case .history: "截图历史"
-        case .about: "关于"
+        case .general: L10n.text("settings.general")
+        case .capture: L10n.text("capture.title")
+        case .history: L10n.text("app.history")
+        case .shortcuts: L10n.text("settings.shortcuts")
+        case .about: L10n.text("settings.about")
         }
     }
 
     var icon: String {
         switch self {
         case .general: "slider.horizontal.3"
-        case .tools: "wrench.and.screwdriver"
+        case .capture: "viewfinder"
         case .history: "clock.arrow.circlepath"
+        case .shortcuts: "keyboard"
         case .about: "info.circle"
         }
     }
@@ -326,13 +343,14 @@ private struct SettingsRow<Controls: View>: View {
     }
 }
 
-private struct HistoryNumberField: View {
+private struct SettingsNumberField: View {
     let title: String
     let unit: String
     let range: ClosedRange<Int>
     @Binding var value: Int
+    var showsStepper = true
 
-    // Never prune history for the intermediate "1" or "10" while typing "100".
+    // Apply the final value on commit, including settings that prune history.
     private final class Draft: ObservableObject {
         @Published var text: String?
     }
@@ -354,12 +372,14 @@ private struct HistoryNumberField: View {
         .onChange(of: editing) { _, active in
             if !active { commit() }
         }
+        .onChange(of: value) { _, _ in draft.text = nil }
         .onExitCommand { draft.text = nil; editing = false }
-        .help("输入 \(range.lowerBound)–\(range.upperBound) \(unit)")
+        .help(L10n.text("settings.number.help", range.lowerBound, range.upperBound, unit))
         Text(unit)
-        Stepper(title, value: $value, in: range)
-            .labelsHidden()
-            .onChange(of: value) { _, _ in draft.text = nil }
+        if showsStepper {
+            Stepper(title, value: $value, in: range)
+                .labelsHidden()
+        }
     }
 
     private func commit() {
@@ -377,7 +397,7 @@ private struct HistoryDisplayOption: View {
     let notch: Bool
     @Binding var selection: Bool
     private var selected: Bool { selection == notch }
-    private var title: String { notch ? "刘海" : "窗口" }
+    private var title: String { notch ? L10n.text("history.mode.notch") : L10n.text("history.mode.window") }
 
     var body: some View {
         Button { selection = notch } label: {
@@ -444,7 +464,7 @@ private struct HistoryDisplayOption: View {
 }
 
 private struct SettingsView: View {
-    static let size = CGSize(width: 560, height: 500)
+    static let size = CGSize(width: 560, height: 590)
     @ObservedObject var model: SettingsModel
     @ObservedObject private var history = ScreenshotHistory.shared
 
@@ -453,40 +473,50 @@ private struct SettingsView: View {
             HStack(spacing: 4) {
                 ForEach(SettingsPage.allCases, id: \.self) { page in
                     Button { model.page = page } label: {
-                        Label(page.title, systemImage: page.icon)
-                            .font(.callout.weight(.medium))
-                            .foregroundStyle(model.page == page ? SettingsPalette.accent : SettingsPalette.secondaryText)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .background(
-                                model.page == page ? SettingsPalette.selection : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 6)
-                            )
-                            .contentShape(Rectangle())
+                        VStack(spacing: 4) {
+                            Image(systemName: page.icon)
+                                .font(.system(size: 17))
+                                .accessibilityHidden(true)
+                            Text(page.title)
+                                .font(.callout.weight(.medium))
+                                .lineLimit(2)
+                                .multilineTextAlignment(.center)
+                        }
+                        .foregroundStyle(model.page == page ? SettingsPalette.accent : SettingsPalette.secondaryText)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(
+                            model.page == page ? SettingsPalette.selection : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 6)
+                        )
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(model.page == page ? .isSelected : [])
                 }
-                Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .background(SettingsPalette.toolbar)
             SettingsDivider()
 
-            Group {
-                switch model.page {
-                case .general:
-                    ScrollView { general }
-                case .tools:
-                    ScrollView { tools }
-                case .history:
-                    ScrollView { historySettings }
-                case .about:
-                    about
+            if model.page == .about {
+                about
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        switch model.page {
+                        case .general: general
+                        case .capture: capture
+                        case .history: historySettings
+                        case .shortcuts: shortcuts
+                        case .about: EmptyView()
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 14)
                 }
+                .id(model.page)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .foregroundStyle(SettingsPalette.text)
@@ -502,134 +532,173 @@ private struct SettingsView: View {
         .sheet(isPresented: $model.showsTemplate) {
             NameTemplateView(template: model.template, save: model.saveTemplate)
         }
-        .alert("无法应用设置", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
-            Button("好", role: .cancel) { model.message = nil }
+        .alert(L10n.text("settings.error"), isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
+            Button(L10n.text("common.ok"), role: .cancel) { model.message = nil }
         } message: {
             Text(model.message ?? "")
         }
     }
 
-    private var historySettings: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SettingsGroup(title: "浮动缩略图") {
-                toggleRow("截图后显示缩略图", isOn: $history.previewEnabled)
-                if history.previewEnabled {
-                    SettingsDivider()
-                    SettingsRow(title: "显示位置") {
-                        Picker("显示位置", selection: $history.corner) {
-                            ForEach(PreviewCorner.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }.labelsHidden()
-                    }
-                    SettingsDivider()
-                    SettingsRow(title: "持续时间") {
-                        HistoryNumberField(title: "持续时间", unit: "秒", range: 1...30, value: $history.seconds)
+    @ViewBuilder private var general: some View {
+        SettingsGroup(title: L10n.text("settings.app")) {
+            SettingsRow(title: L10n.text("settings.language")) {
+                Picker(L10n.text("settings.language"), selection: $model.language) {
+                    Text(L10n.text("settings.language.system")).tag(nil as String?)
+                    ForEach(L10n.availableLanguages, id: \.code) { language in
+                        Text(language.name).tag(language.code as String?)
                     }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
             }
-            SettingsGroup(title: "截图历史") {
-                SettingsRow(title: "历史记录快捷键") {
-                    Button(model.recording == .history ? "按下新快捷键…" : model.historyShortcut?.title ?? "设置快捷键") {
-                        model.recordShortcut(.history)
-                    }.monospaced()
-                    if model.historyShortcut != nil {
-                        Button("清除") { model.clearHistoryShortcut() }.buttonStyle(.borderless)
-                    }
+            SettingsDivider()
+            SettingsRow(title: L10n.text("settings.login")) {
+                if model.loginStatus == .requiresApproval {
+                    Button(L10n.text("settings.login.open")) { SMAppService.openSystemSettingsLoginItems() }
                 }
-                SettingsDivider()
-                toggleRow("缓存截图", detail: history.enabled ? "仅缓存在本机" : "已停止新增，已有截图仍按原规则清理", isOn: $history.enabled)
-                if history.enabled {
-                    SettingsDivider()
-                    SettingsRow(title: "缓存数量", detail: "超过上限时自动删除最早的截图") {
-                        HistoryNumberField(title: "缓存数量", unit: "张", range: 1...200, value: $history.limit)
-                    }
-                    SettingsDivider()
-                    SettingsRow(title: "自动清理") {
-                        Text(history.retention.enabled ? "保留 \(history.retention.amount) \(history.retention.unit.label)" : "已关闭")
-                            .foregroundStyle(SettingsPalette.secondaryText)
-                        Button("设置…") {
-                            model.stopRecording()
-                            model.showsRetention = true
-                        }
-                    }
-                    SettingsDivider()
-                    SettingsRow(title: "展示方式", detail: history.notch
-                                ? "在屏幕顶部展开，无刘海时可从菜单栏打开"
-                                : "从菜单栏的「历史记录」打开独立窗口") {
-                        HistoryDisplayOption(notch: false, selection: $history.notch)
-                        HistoryDisplayOption(notch: true, selection: $history.notch)
-                    }
-                    if history.notch {
-                        SettingsDivider()
-                        SettingsRow(title: "刘海展开方式") {
-                            Picker("刘海展开方式", selection: $history.hover) {
-                                Text("悬停").tag(true)
-                                Text("单击").tag(false)
-                            }.labelsHidden().pickerStyle(.segmented).fixedSize()
-                        }
-                    }
-                    SettingsDivider()
-                    SettingsRow(title: "已缓存 \(history.entries.count) 张", detail: history.failure) {
-                        Button("查看历史记录") { history.showWindow() }
-                    }
-                }
+                settingsSwitch(L10n.text("settings.login"), isOn: Binding(
+                    get: { model.loginStatus == .enabled || model.loginStatus == .requiresApproval },
+                    set: { model.setLoginItem($0) }
+                ))
             }
+            SettingsDivider()
+            toggleRow(L10n.text("settings.menuBarIcon"),
+                      detail: model.showMenuBarIcon ? nil : L10n.text("settings.menuBarIcon.help"),
+                      isOn: Binding(get: { model.showMenuBarIcon }, set: model.setMenuBarIcon))
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        SettingsGroup(title: L10n.text("settings.permissions")) {
+            screenCapturePermission
+        }
+        SettingsGroup(title: L10n.text("update.title")) {
+            toggleRow(L10n.text("settings.updates.auto"), detail: L10n.text("settings.updates.auto.help"), isOn: Binding(
+                get: { model.autoDownloadUpdates }, set: model.setAutoDownloadUpdates
+            ))
+        }
     }
 
-    private var general: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SettingsGroup(title: "截图") {
-                SettingsRow(title: "截图快捷键") {
-                    Button(model.recording == .capture ? "按下新快捷键…" : model.shortcut.title) { model.recordShortcut(.capture) }
-                        .monospaced()
-                    Button("恢复默认") { model.applyShortcut(.standard, to: .capture) }
-                        .buttonStyle(.borderless)
-                        .disabled(model.shortcut == .standard || model.recording != nil)
-                }
-                SettingsDivider()
-                screenCapturePermission
+    @ViewBuilder private var capture: some View {
+        SettingsGroup(title: L10n.text("common.save")) {
+            SettingsRow(title: L10n.text("settings.save.location"),
+                        detail: model.folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~", options: [.anchored]),
+                        isFileValue: true) {
+                Button(L10n.text("common.choose.ellipsis")) { model.chooseFolder() }
             }
-            SettingsGroup(title: "保存") {
-                SettingsRow(title: "默认保存位置",
-                            detail: model.folder.path.replacingOccurrences(of: NSHomeDirectory(), with: "~", options: [.anchored]),
-                            isFileValue: true) {
-                    Button("选择…") { model.chooseFolder() }
+            SettingsDivider()
+            toggleRow(L10n.text("settings.save.confirm"), isOn: Binding(
+                get: { model.confirmSaveLocation }, set: model.setConfirmSaveLocation
+            ))
+            SettingsDivider()
+            SettingsRow(title: L10n.text("settings.filename"), detail: model.template.baseName(for: Date()) + ".png", isFileValue: true) {
+                Button(L10n.text("common.customize.ellipsis")) {
+                    model.stopRecording()
+                    model.showsTemplate = true
                 }
-                SettingsDivider()
-                toggleRow("每次询问保存位置", isOn: Binding(
-                    get: { model.confirmSaveLocation }, set: model.setConfirmSaveLocation
-                ))
-                SettingsDivider()
-                SettingsRow(title: "文件名称", detail: model.template.baseName(for: Date()) + ".png", isFileValue: true) {
-                    Button("自定义…") {
-                        model.stopRecording()
-                        model.showsTemplate = true
-                    }
-                }
-            }
-            SettingsGroup(title: "应用") {
-                SettingsRow(title: "登录时启动") {
-                    if model.loginStatus == .requiresApproval {
-                        Button("前往系统设置") { SMAppService.openSystemSettingsLoginItems() }
-                    }
-                    settingsSwitch("登录时启动", isOn: Binding(
-                        get: { model.loginStatus == .enabled || model.loginStatus == .requiresApproval },
-                        set: { model.setLoginItem($0) }
-                    ))
-                }
-                SettingsDivider()
-                toggleRow("显示菜单栏图标", detail: model.showMenuBarIcon ? nil : "从「应用程序」再次打开 YCapture 可进入设置。",
-                          isOn: Binding(get: { model.showMenuBarIcon }, set: model.setMenuBarIcon))
-                SettingsDivider()
-                toggleRow("自动下载更新", detail: "每小时检查一次", isOn: Binding(
-                    get: { model.autoDownloadUpdates }, set: model.setAutoDownloadUpdates
-                ))
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        windowShadowSettings
+    }
+
+    @ViewBuilder private var historySettings: some View {
+        SettingsGroup(title: L10n.text("settings.preview")) {
+            toggleRow(L10n.text("settings.preview.enabled"), isOn: $history.previewEnabled)
+            if history.previewEnabled {
+                SettingsDivider()
+                SettingsRow(title: L10n.text("settings.preview.position")) {
+                    Picker(L10n.text("settings.preview.position"), selection: $history.corner) {
+                        ForEach(PreviewCorner.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }.labelsHidden()
+                }
+                SettingsDivider()
+                SettingsRow(title: L10n.text("settings.preview.duration")) {
+                    SettingsNumberField(title: L10n.text("settings.preview.duration"), unit: L10n.text("unit.seconds"), range: 1...30, value: $history.seconds)
+                }
+            }
+        }
+        SettingsGroup(title: L10n.text("settings.history.access")) {
+            SettingsRow(title: L10n.text("history.mode"), detail: history.notch
+                        ? L10n.text("history.mode.notch.help")
+                        : L10n.text("history.mode.window.help")) {
+                HistoryDisplayOption(notch: false, selection: $history.notch)
+                HistoryDisplayOption(notch: true, selection: $history.notch)
+            }
+            if history.notch {
+                SettingsDivider()
+                SettingsRow(title: L10n.text("history.notch.trigger")) {
+                    Picker(L10n.text("history.notch.trigger"), selection: $history.hover) {
+                        Text(L10n.text("history.notch.hover")).tag(true)
+                        Text(L10n.text("history.notch.click")).tag(false)
+                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                }
+            }
+        }
+        SettingsGroup(title: L10n.text("settings.history.cache")) {
+            toggleRow(L10n.text("settings.history.enabled"), detail: history.enabled ? L10n.text("settings.history.localOnly") : L10n.text("settings.history.paused.help"), isOn: $history.enabled)
+            if history.enabled {
+                SettingsDivider()
+                SettingsRow(title: L10n.text("settings.history.limit"), detail: L10n.text("settings.history.limit.help")) {
+                    SettingsNumberField(title: L10n.text("settings.history.limit"), unit: L10n.text("unit.screenshots"), range: 1...200, value: $history.limit)
+                }
+                SettingsDivider()
+                SettingsRow(title: L10n.text("history.retention")) {
+                    Text(history.retention.enabled ? L10n.text("history.retention.summary", history.retention.amount, history.retention.unit.shortLabel) : L10n.text("common.off"))
+                        .foregroundStyle(SettingsPalette.secondaryText)
+                    Button(L10n.text("common.settings.ellipsis")) {
+                        model.stopRecording()
+                        model.showsRetention = true
+                    }
+                }
+            }
+            SettingsDivider()
+            SettingsRow(title: L10n.text("history.cachedCount", history.entries.count), detail: history.failure) {
+                Button(L10n.text("history.open")) { history.showWindow() }
+            }
+        }
+    }
+
+    private var windowShadowSettings: some View {
+        SettingsGroup(title: L10n.text("settings.windowCapture")) {
+            toggleRow(L10n.text("settings.shadow.enabled"), detail: L10n.text("settings.shadow.enabled.help"), isOn: $model.windowShadow.enabled)
+            if model.windowShadow.enabled {
+                SettingsDivider()
+                shadowRow(L10n.text("settings.shadow.opacity"), unit: "%", range: WindowShadowSettings.opacityRange, value: $model.windowShadow.opacity)
+                SettingsDivider()
+                shadowRow(L10n.text("settings.shadow.blur"), unit: L10n.text("unit.points"), range: WindowShadowSettings.blurRange, value: $model.windowShadow.blur)
+                SettingsDivider()
+                shadowRow(L10n.text("settings.shadow.offset"), unit: L10n.text("unit.points"), range: WindowShadowSettings.offsetRange, value: $model.windowShadow.offset)
+                SettingsDivider()
+                SettingsRow(title: L10n.text("settings.shadow.preview")) {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(SettingsPalette.group)
+                        .overlay(alignment: .top) {
+                            Capsule().fill(SettingsPalette.divider)
+                                .frame(width: 26, height: 3)
+                                .padding(.top, 6)
+                        }
+                        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(SettingsPalette.divider) }
+                        .frame(width: 92, height: 46)
+                        .shadow(color: .black.opacity(Double(model.windowShadow.opacity) / 100),
+                                radius: CGFloat(model.windowShadow.blur) / 2, y: CGFloat(model.windowShadow.offset) / 2)
+                        .frame(width: 218, height: 96)
+                        .background(SettingsPalette.window, in: RoundedRectangle(cornerRadius: 7))
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                        .accessibilityHidden(true)
+                    Button(L10n.text("common.restoreDefaults")) { model.windowShadow = .init() }
+                        .buttonStyle(.borderless)
+                        .disabled(model.windowShadow == .init())
+                }
+            }
+        }
+    }
+
+    private func shadowRow(_ title: String, unit: String, range: ClosedRange<Int>, value: Binding<Int>) -> some View {
+        SettingsRow(title: title) {
+            Slider(value: Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = Int($0.rounded()) }),
+                   in: Double(range.lowerBound)...Double(range.upperBound)) { Text(title) }
+                .labelsHidden()
+                .frame(width: 136)
+            SettingsNumberField(title: title, unit: unit, range: range, value: value, showsStepper: false)
+        }
     }
 
     private func toggleRow(_ title: String, detail: String? = nil, isOn: Binding<Bool>) -> some View {
@@ -644,44 +713,58 @@ private struct SettingsView: View {
     }
 
     private var screenCapturePermission: some View {
-        let detail = model.screenCaptureHint ?? "未授权 · 区域、窗口和滚动截图需要读取屏幕画面。"
-        return SettingsRow(title: "屏幕录制权限", detail: model.hasScreenCaptureAccess ? nil : detail) {
+        let detail = L10n.text(model.screenCaptureHintKey ?? "settings.permission.missing")
+        return SettingsRow(title: L10n.text("settings.permission"), detail: model.hasScreenCaptureAccess ? nil : detail) {
             if model.hasScreenCaptureAccess {
-                Label("已授权", systemImage: "checkmark.circle")
+                Label(L10n.text("settings.permission.granted"), systemImage: "checkmark.circle")
                     .font(.caption)
                     .foregroundStyle(SettingsPalette.authorized)
             } else {
-                Button("请求授权") { model.requestScreenCaptureAccess() }
-                Button("打开系统设置…") { model.openScreenCaptureSettings() }
+                Button(L10n.text("settings.permission.request")) { model.requestScreenCaptureAccess() }
+                Button(L10n.text("settings.system.open")) { model.openScreenCaptureSettings() }
                     .buttonStyle(.borderless)
             }
         }
     }
 
-    private var tools: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SettingsGroup(title: "绘制与标注") {
-                ForEach(DrawingTool.allCases, id: \.self) { tool in
-                    if tool != DrawingTool.allCases.first { SettingsDivider() }
-                    toolRow(image: tool.toolbarImage, name: tool.label, summary: tool.summary,
-                            shortcut: tool.shortcut.uppercased())
+    @ViewBuilder private var shortcuts: some View {
+        SettingsGroup(title: L10n.text("settings.shortcuts.global")) {
+            SettingsRow(title: L10n.text("settings.shortcut.capture")) {
+                Button(model.recording == .capture ? L10n.text("settings.shortcut.record") : model.shortcut.title) { model.recordShortcut(.capture) }
+                    .monospaced()
+                Button(L10n.text("common.restoreDefaults")) { model.applyShortcut(.standard, to: .capture) }
+                    .buttonStyle(.borderless)
+                    .disabled(model.shortcut == .standard || model.recording != nil)
+            }
+            SettingsDivider()
+            SettingsRow(title: L10n.text("settings.shortcut.history")) {
+                Button(model.recording == .history ? L10n.text("settings.shortcut.record") : model.historyShortcut?.title ?? L10n.text("settings.shortcut.set")) {
+                    model.recordShortcut(.history)
+                }.monospaced()
+                if model.historyShortcut != nil {
+                    Button(L10n.text("settings.shortcut.clear")) { model.clearHistoryShortcut() }.buttonStyle(.borderless)
                 }
             }
-            SettingsGroup(title: "截图与分享") {
-                toolRow(image: ToolbarIcon.scrollCapture.image, name: "滚动截图",
-                        summary: "纵向或横向滚动，将选区内的画面拼接成长图",
-                        shortcut: EditorActionShortcut.scrollCapture.label)
-                SettingsDivider()
-                toolRow(image: ToolbarIcon.airDrop.image, name: "隔空投送",
-                        summary: "将截图发送给附近的 Apple 设备",
-                        shortcut: EditorActionShortcut.airDrop.label)
-            }
-            Text("按 V 或再次点击当前工具退出绘制 · ⌘Z 撤销 · ⇧⌘Z 重做")
-                .font(.caption)
-                .foregroundStyle(SettingsPalette.secondaryText)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        SettingsGroup(title: L10n.text("settings.tools.sharing")) {
+            toolRow(image: ToolbarIcon.scrollCapture.image, name: L10n.text("scroll.title"),
+                    summary: L10n.text("settings.tools.scroll.help"),
+                    shortcut: EditorActionShortcut.scrollCapture.label)
+            SettingsDivider()
+            toolRow(image: ToolbarIcon.airDrop.image, name: L10n.text("editor.airDrop"),
+                    summary: L10n.text("settings.tools.airDrop.help"),
+                    shortcut: EditorActionShortcut.airDrop.label)
+        }
+        SettingsGroup(title: L10n.text("settings.tools.annotation")) {
+            ForEach(DrawingTool.allCases, id: \.self) { tool in
+                if tool != DrawingTool.allCases.first { SettingsDivider() }
+                toolRow(image: tool.toolbarImage, name: tool.label, summary: tool.summary,
+                        shortcut: tool.shortcut.uppercased())
+            }
+        }
+        Text(L10n.text("settings.tools.shortcuts.help"))
+            .font(.caption)
+            .foregroundStyle(SettingsPalette.secondaryText)
     }
 
     private func toolRow(image: NSImage, name: String, summary: String, shortcut: String) -> some View {
@@ -718,7 +801,7 @@ private struct SettingsView: View {
                 .foregroundStyle(SettingsPalette.secondaryText)
                 .monospacedDigit()
             Link(destination: AppInfo.repositoryURL) {
-                Label("支持与反馈", systemImage: "arrow.up.right.square")
+                Label(L10n.text("app.support"), systemImage: "arrow.up.right.square")
             }
             .padding(.top, 8)
         }
@@ -737,9 +820,20 @@ private final class EditableNameTemplate: ObservableObject {
     init(_ draft: NameTemplate) { self.draft = draft }
 }
 
-private enum NameTokenGroup: String, CaseIterable {
-    case date = "日期"
-    case time = "时间"
+private extension HistoryRetention.Unit {
+    var label: String { self == .hours ? L10n.text("unit.hours") : L10n.text("unit.days") }
+    var shortLabel: String { self == .hours ? L10n.text("unit.hour.short") : L10n.text("unit.day.short") }
+}
+
+private enum NameTokenGroup: CaseIterable {
+    case date, time
+
+    var label: String {
+        switch self {
+        case .date: L10n.text("filename.group.date")
+        case .time: L10n.text("filename.group.time")
+        }
+    }
 
     var tokens: [NameToken] {
         switch self {
@@ -766,7 +860,7 @@ private struct NameTemplateView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("自定义文件名称")
+            Text(L10n.text("filename.customize"))
                 .font(.headline)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
@@ -786,14 +880,14 @@ private struct NameTemplateView: View {
 
             SettingsDivider()
             HStack(spacing: 8) {
-                Button("重置") {
+                Button(L10n.text("common.reset")) {
                     draft = .standard
                     editor.tokenGroup = .date
                 }
                 .buttonStyle(.borderless)
                 Spacer()
-                Button("取消", role: .cancel) { dismiss() }
-                Button("保存") {
+                Button(L10n.text("common.cancel"), role: .cancel) { dismiss() }
+                Button(L10n.text("common.save")) {
                     save(templateForSave)
                     dismiss()
                 }
@@ -812,7 +906,7 @@ private struct NameTemplateView: View {
     private var templateForSave: NameTemplate { draft.parts.isEmpty ? .standard : draft }
 
     private var preview: some View {
-        SettingsGroup(title: "文件名预览") {
+        SettingsGroup(title: L10n.text("filename.preview")) {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let filename = templateForSave.baseName(for: context.date) + ".png"
                 Text(filename)
@@ -828,7 +922,7 @@ private struct NameTemplateView: View {
     }
 
     private var template: some View {
-        SettingsGroup(title: "文件名模板") {
+        SettingsGroup(title: L10n.text("filename.template")) {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
                     HStack(spacing: 5) {
@@ -837,7 +931,7 @@ private struct NameTemplateView: View {
                                 .id(part.id)
                         }
                         if draft.parts.isEmpty {
-                            Text("添加文本、日期或时间")
+                            Text(L10n.text("filename.template.empty"))
                                 .font(.caption)
                                 .foregroundStyle(SettingsPalette.secondaryText)
                         }
@@ -858,7 +952,7 @@ private struct NameTemplateView: View {
         let part = binding.wrappedValue
         return HStack(spacing: 4) {
             if part.token == .text {
-                TextField("文本", text: binding.text)
+                TextField(L10n.text("common.text"), text: binding.text)
                     .textFieldStyle(.plain)
                     .font(.system(.caption, design: .monospaced))
                     .frame(width: CGFloat(max(18, min(135, part.text.count * 8 + 4))))
@@ -875,7 +969,7 @@ private struct NameTemplateView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(SettingsPalette.secondaryText)
-            .accessibilityLabel(part.token == .text ? "移除文本" : "移除\(part.token.label)")
+            .accessibilityLabel(part.token == .text ? L10n.text("filename.removeText") : L10n.text("filename.removeToken", part.token.label))
         }
         .padding(.vertical, 4)
         .padding(.leading, 7)
@@ -884,21 +978,21 @@ private struct NameTemplateView: View {
                     in: RoundedRectangle(cornerRadius: 5))
         .help(part.token.label)
         .contextMenu {
-            Button("移除", role: .destructive) { draft.parts.removeAll { $0.id == part.id } }
+            Button(L10n.text("common.remove"), role: .destructive) { draft.parts.removeAll { $0.id == part.id } }
         }
         .onDrag { provider(.existing(part.id)) }
         .onDrop(of: [.plainText], isTargeted: nil) { _ in receive(before: part.id) }
     }
 
     private var palette: some View {
-        SettingsGroup(title: "添加元素") {
+        SettingsGroup(title: L10n.text("filename.add")) {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
                     tokenButton(.text)
                     Spacer(minLength: 8)
-                    Picker("元素类别", selection: $editor.tokenGroup) {
+                    Picker(L10n.text("filename.category"), selection: $editor.tokenGroup) {
                         ForEach(NameTokenGroup.allCases, id: \.self) { group in
-                            Text(group.rawValue).tag(group)
+                            Text(group.label).tag(group)
                         }
                     }
                     .labelsHidden()
@@ -912,7 +1006,7 @@ private struct NameTemplateView: View {
                 }
                 .frame(minHeight: 45, alignment: .top)
 
-                Text("点击或拖入模板添加，拖动模板内的元素可调整顺序。")
+                Text(L10n.text("filename.drag.help"))
                     .font(.caption)
                     .foregroundStyle(SettingsPalette.secondaryText)
             }
@@ -928,10 +1022,10 @@ private struct NameTemplateView: View {
     }
 
     private var fileOptions: some View {
-        SettingsGroup(title: "格式选项") {
+        SettingsGroup(title: L10n.text("filename.format")) {
             if draft.parts.contains(where: { $0.token.isMonthName }) {
-                SettingsRow(title: "月份名称") {
-                    Picker("月份名称", selection: Binding(
+                SettingsRow(title: L10n.text("filename.month")) {
+                    Picker(L10n.text("filename.month"), selection: Binding(
                         get: { draft.monthLanguage ?? .english }, set: { draft.monthLanguage = $0 }
                     )) {
                         ForEach(MonthLanguage.allCases, id: \.self) { language in
@@ -939,7 +1033,7 @@ private struct NameTemplateView: View {
                         }
                     }
                     .labelsHidden()
-                    Picker("大小写", selection: Binding(
+                    Picker(L10n.text("filename.case"), selection: Binding(
                         get: { draft.monthLetterCase ?? .natural }, set: { draft.monthLetterCase = $0 }
                     )) {
                         ForEach(MonthLetterCase.allCases, id: \.self) { casing in
@@ -950,8 +1044,8 @@ private struct NameTemplateView: View {
                 }
                 SettingsDivider()
             }
-            SettingsRow(title: "重名时追加序号") {
-                Picker("重名时追加序号", selection: $editor.draft.duplicate) {
+            SettingsRow(title: L10n.text("filename.duplicate")) {
+                Picker(L10n.text("filename.duplicate"), selection: $editor.draft.duplicate) {
                     ForEach(DuplicateName.allCases, id: \.self) { value in
                         Text(value.suffix(1).trimmingCharacters(in: .whitespaces)).tag(value)
                     }
@@ -1019,35 +1113,35 @@ private struct RetentionSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("自动清理").font(.headline)
-            SettingsRow(title: "自动清理过期截图") {
-                Toggle("自动清理", isOn: $draft.enabled).labelsHidden().toggleStyle(SettingsSwitchStyle())
+            Text(L10n.text("history.retention")).font(.headline)
+            SettingsRow(title: L10n.text("history.retention.enabled")) {
+                Toggle(L10n.text("history.retention"), isOn: $draft.enabled).labelsHidden().toggleStyle(SettingsSwitchStyle())
             }
             SettingsDivider()
-            SettingsRow(title: "保留时长") {
-                TextField("时长", text: $draft.amount)
+            SettingsRow(title: L10n.text("history.retention.duration")) {
+                TextField(L10n.text("history.retention.amount"), text: $draft.amount)
                     .multilineTextAlignment(.trailing).frame(width: 64).monospacedDigit()
-                Picker("单位", selection: $draft.unit) {
-                    Text("小时").tag(HistoryRetention.Unit.hours)
-                    Text("天").tag(HistoryRetention.Unit.days)
+                Picker(L10n.text("history.retention.unit"), selection: $draft.unit) {
+                    Text(HistoryRetention.Unit.hours.label).tag(HistoryRetention.Unit.hours)
+                    Text(HistoryRetention.Unit.days.label).tag(HistoryRetention.Unit.days)
                 }.labelsHidden().pickerStyle(.segmented).fixedSize()
             }.disabled(!draft.enabled)
             if draft.enabled {
                 if let rule = draft.rule {
                     let now = Date()
                     let count = history.entries.filter { rule.expired($0, at: now) }.count
-                    Text("保存后将立即清理 \(count) 张到期截图")
+                    Text(L10n.text("history.retention.cleanup", count))
                         .foregroundStyle(count > 0 ? Color.orange : SettingsPalette.secondaryText)
                 } else {
-                    Text("请输入大于 0 的整数").foregroundStyle(.orange)
+                    Text(L10n.text("history.retention.invalid")).foregroundStyle(.orange)
                 }
             }
-            Text("按截图时间计算，1 天为 24 小时。暂停缓存后仍会清理到期截图，不影响另行保存的文件")
+            Text(L10n.text("history.retention.help"))
                 .font(.caption).foregroundStyle(SettingsPalette.secondaryText).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("保存") {
+                Button(L10n.text("common.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L10n.text("common.save")) {
                     var rule = draft.rule ?? history.retention
                     rule.enabled = draft.enabled
                     history.retention = rule
