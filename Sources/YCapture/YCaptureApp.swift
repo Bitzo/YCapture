@@ -298,7 +298,7 @@ import ScreenCaptureKit
                 updater.presentPendingPromptIfReady()
             }
             do {
-                let capture = try await target.image(shadow: shadow)
+                let capture = try await target.image(shadow: shadow, desktop: desktopSnapshot, screenSize: screen.frame.size)
                 guard selection === window else { return }
                 selection = nil
                 let overlay = CaptureOverlay(window: window, region: target.region, desktopSnapshot: desktopSnapshot,

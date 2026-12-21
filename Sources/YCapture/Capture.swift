@@ -86,7 +86,7 @@ struct WindowCaptureTarget {
     let window: SCWindow
     let region: CGRect
 
-    func image(shadow: WindowShadowSettings) async throws -> (image: CGImage, region: CGRect) {
+    func image(shadow: WindowShadowSettings, desktop: CGImage, screenSize: CGSize) async throws -> (image: CGImage, region: CGRect) {
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let size = filter.contentRect.size
         let scale = CGFloat(filter.pointPixelScale)
@@ -97,7 +97,37 @@ struct WindowCaptureTarget {
         config.ignoreShadowsSingleWindow = true
         config.ignoreGlobalClipSingleWindow = true
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        // A sheet can yield its entire parent fitted into the sheet's output buffer.
+        // Only substitute a snapshot when the whole selection is on this display.
+        if CGRect(origin: .zero, size: screenSize).contains(region),
+           abs(size.width - region.width) > 1 || abs(size.height - region.height) > 1 ||
+            hasEmptyWindowMargin(image) {
+            let sx = CGFloat(desktop.width) / screenSize.width
+            let sy = CGFloat(desktop.height) / screenSize.height
+            let pixels = region.applying(CGAffineTransform(scaleX: sx, y: sy))
+            if let crop = desktop.cropping(to: pixels) {
+                return renderWindowShadow(image: crop, region: region, scale: sx, settings: shadow)
+            }
+        }
         return renderWindowShadow(image: image, region: region, scale: scale, settings: shadow)
+    }
+}
+
+// With shadows disabled, a large transparent trailing strip indicates letterboxing.
+// Check both orientations without copying the whole window into a bitmap.
+func hasEmptyWindowMargin(_ image: CGImage) -> Bool {
+    let width = image.width, height = image.height
+    guard width >= 16, height >= 16 else { return false }
+    let right = CGRect(x: width - width / 8, y: 0, width: width / 8, height: height)
+    let bottom = CGRect(x: 0, y: height - height / 8, width: width, height: height / 8)
+    return [right, bottom].contains { rect in
+        guard let strip = image.cropping(to: rect),
+              let context = CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8,
+                                      bytesPerRow: 32, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue),
+              let data = context.data else { return false }
+        context.setBlendMode(.copy)
+        context.draw(strip, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+        return UnsafeRawBufferPointer(start: data, count: 1024).allSatisfy { $0 == 0 }
     }
 }
 
