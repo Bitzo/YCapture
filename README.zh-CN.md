@@ -4,6 +4,13 @@
   <p>macOS 菜单栏截图工具，支持区域截图、窗口截图、滚动长截图、标注、桌面钉图和截图历史。</p>
   <p>支持 Apple 芯片与 Intel Mac · macOS 14 或更高版本 · 默认截图快捷键 <kbd>⌥⇧⌘2</kbd></p>
   <p>
+    <a href="https://github.com/Bitzo/YCapture/releases/latest"><img src="https://img.shields.io/github/v/release/Bitzo/YCapture?style=flat-square&amp;color=007AFF" alt="最新版本"></a>
+    <a href="https://github.com/Bitzo/YCapture/releases"><img src="https://img.shields.io/github/downloads/Bitzo/YCapture/total?style=flat-square&amp;color=34C759" alt="累计下载量"></a>
+    <a href="#快速开始"><img src="https://img.shields.io/badge/macOS-14%2B-555555?style=flat-square&amp;logo=apple" alt="macOS 14+"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-5856D6?style=flat-square" alt="GPL-3.0-only"></a>
+    <a href="https://github.com/Bitzo/YCapture/actions/workflows/package-macos.yml"><img src="https://img.shields.io/github/actions/workflow/status/Bitzo/YCapture/package-macos.yml?style=flat-square&amp;label=build" alt="macOS 打包状态"></a>
+  </p>
+  <p>
     <a href="README.md">English</a> ·
     <a href="https://github.com/Bitzo/YCapture/releases"><strong>下载</strong></a> ·
     <a href="#快速开始">快速开始</a> ·

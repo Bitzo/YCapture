@@ -4,6 +4,13 @@
   <p>A macOS menu bar screenshot app with region, window, and scrolling capture, annotation, desktop pins, and screenshot history.</p>
   <p>Apple silicon and Intel Macs · macOS 14 or later · Default capture shortcut <kbd>⌥⇧⌘2</kbd></p>
   <p>
+    <a href="https://github.com/Bitzo/YCapture/releases/latest"><img src="https://img.shields.io/github/v/release/Bitzo/YCapture?style=flat-square&amp;color=007AFF" alt="Latest release"></a>
+    <a href="https://github.com/Bitzo/YCapture/releases"><img src="https://img.shields.io/github/downloads/Bitzo/YCapture/total?style=flat-square&amp;color=34C759" alt="Total release downloads"></a>
+    <a href="#quick-start"><img src="https://img.shields.io/badge/macOS-14%2B-555555?style=flat-square&amp;logo=apple" alt="macOS 14+"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-5856D6?style=flat-square" alt="GPL-3.0-only"></a>
+    <a href="https://github.com/Bitzo/YCapture/actions/workflows/package-macos.yml"><img src="https://img.shields.io/github/actions/workflow/status/Bitzo/YCapture/package-macos.yml?style=flat-square&amp;label=build" alt="macOS packaging status"></a>
+  </p>
+  <p>
     <a href="README.zh-CN.md">简体中文</a> ·
     <a href="https://github.com/Bitzo/YCapture/releases"><strong>Download</strong></a> ·
     <a href="#quick-start">Quick Start</a> ·
