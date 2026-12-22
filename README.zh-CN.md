@@ -160,3 +160,9 @@
 - README 图标取自 [应用图标生成脚本](Scripts/draw-app-icon.swift) 输出的 256 像素 PNG。应用图标更新时可同步替换。
 
 </details>
+
+## 开源许可
+
+YCapture 的源代码采用 [GNU 通用公共许可证第 3 版](LICENSE)（仅限第 3 版，`GPL-3.0-only`）。
+
+权利人保留 YCapture 名称、Logo、应用图标及其他品牌素材的商标权。本许可不授权使用这些标识暗示修改版由官方发布或获得项目方认可。

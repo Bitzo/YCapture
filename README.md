@@ -160,3 +160,9 @@ Local packages are named `YCapture-<version>-build<build>-<arch>.dmg`. Keep `dis
 - The README icon comes from the [app icon script](Scripts/draw-app-icon.swift). Refresh the 256-pixel PNG when the app icon changes.
 
 </details>
+
+## License
+
+YCapture’s source code is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
+
+The rights holders reserve all trademark rights in the YCapture name, logo, app icon, and other brand assets. The license does not grant permission to use these marks to imply that a modified version is an official release or has the project’s endorsement.
