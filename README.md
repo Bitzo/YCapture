@@ -1,7 +1,6 @@
 <div align="center">
-  <img src="docs/assets/ycapture-icon.png" width="112" height="112" alt="YCapture app icon">
-  <h1>YCapture</h1>
-  <p>A macOS menu bar screenshot app with region, window, and scrolling capture, annotation, desktop pins, and screenshot history.</p>
+  <img src="docs/assets/ycapture-preview.png" width="100%" alt="YCapture selection, numbered arrow and annotation toolbar">
+  <p>Capture a region on your Mac, annotate it in place, then copy it or pin it to your desktop.</p>
   <p>Apple silicon and Intel Macs · macOS 14 or later · Default capture shortcut <kbd>⌥⇧⌘2</kbd></p>
   <p>
     <a href="https://github.com/Bitzo/YCapture/releases/latest"><img src="https://img.shields.io/github/v/release/Bitzo/YCapture?style=flat-square&amp;color=007AFF" alt="Latest release"></a>
@@ -12,14 +11,19 @@
   </p>
   <p>
     <a href="README.zh-CN.md">简体中文</a> ·
-    <a href="https://github.com/Bitzo/YCapture/releases"><strong>Download</strong></a> ·
+    <a href="https://github.com/Bitzo/YCapture/releases/latest"><strong>Download</strong></a> ·
     <a href="#quick-start">Quick Start</a> ·
     <a href="CHANGELOG.md">Changelog</a> ·
     <a href="https://github.com/Bitzo/YCapture/issues">Feedback</a>
   </p>
 </div>
 
-![YCapture region capture showing the selection dimensions, aspect ratio, and annotation toolbar](docs/assets/ycapture-preview.png)
+## Feature Preview
+
+| Annotate in place | Scrolling capture |
+| :--- | :--- |
+| ![A numbered arrow points to the booking button and the departure time is highlighted](docs/assets/ycapture-annotation.jpg) | ![Selected webpage section beside an enlarged preview of the stitched page](docs/assets/ycapture-scroll.jpg) |
+| Add arrows, numbered markers and highlights directly in the selection. | Press `S` after selecting an area to preview the stitched image as you scroll. |
 
 ## Quick Start
 
@@ -53,6 +57,8 @@ The thumbnail appears in the bottom-right corner for **8 seconds** by default. H
 In **Settings → History → Floating Thumbnail**, you can change its position and duration or turn it off. The thumbnail also works with history caching paused.
 
 ### Screenshot History
+
+![Screenshot history at the top of the screen and settings for window or notch access](docs/assets/ycapture-history.png)
 
 Choose **History** in the menu bar. Recent screenshots appear first. **Click an image to copy it** or drag it out of the window. Right-click or open the **…** menu to preview, copy, save, share, or delete an individual screenshot.
 

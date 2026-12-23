@@ -1,7 +1,6 @@
 <div align="center">
-  <img src="docs/assets/ycapture-icon.png" width="112" height="112" alt="YCapture 应用图标">
-  <h1>YCapture</h1>
-  <p>macOS 菜单栏截图工具，支持区域截图、窗口截图、滚动长截图、标注、桌面钉图和截图历史。</p>
+  <img src="docs/assets/ycapture-preview.png" width="100%" alt="YCapture 选区、序号箭头和标注工具栏">
+  <p>在 Mac 上框选画面，直接标注、复制或钉在桌面上。</p>
   <p>支持 Apple 芯片与 Intel Mac · macOS 14 或更高版本 · 默认截图快捷键 <kbd>⌥⇧⌘2</kbd></p>
   <p>
     <a href="https://github.com/Bitzo/YCapture/releases/latest"><img src="https://img.shields.io/github/v/release/Bitzo/YCapture?style=flat-square&amp;color=007AFF" alt="最新版本"></a>
@@ -12,14 +11,19 @@
   </p>
   <p>
     <a href="README.md">English</a> ·
-    <a href="https://github.com/Bitzo/YCapture/releases"><strong>下载</strong></a> ·
+    <a href="https://github.com/Bitzo/YCapture/releases/latest"><strong>下载</strong></a> ·
     <a href="#快速开始">快速开始</a> ·
     <a href="CHANGELOG.md">更新日志</a> ·
     <a href="https://github.com/Bitzo/YCapture/issues">问题反馈</a>
   </p>
 </div>
 
-![YCapture 区域截图界面，显示选区尺寸、宽高比及标注工具栏](docs/assets/ycapture-preview.png)
+## 功能预览
+
+| 选区内标注 | 滚动长截图 |
+| :--- | :--- |
+| ![用序号和箭头指向预订按钮，用荧光笔突出起飞时间](docs/assets/ycapture-annotation.jpg) | ![左侧为网页选区，右侧为放大的拼接长图预览](docs/assets/ycapture-scroll.jpg) |
+| 框选后直接画箭头、加序号，用荧光笔标出重点。 | 框选后按 `S`，边滚动边预览拼接结果。 |
 
 ## 快速开始
 
@@ -53,6 +57,8 @@
 在「设置 → 历史记录 → 浮动缩略图」中可更换显示角落、调整停留时间或关闭缩略图。即使关闭历史缓存，仍可使用浮动缩略图。
 
 ### 截图历史
+
+![屏幕顶部展开的截图历史，以及窗口和刘海两种入口的设置](docs/assets/ycapture-history.png)
 
 从菜单栏选择「历史记录」，最近的截图排在最前面。**单击历史卡片中的图片即可复制**，也可以直接拖出图片。右键单击或打开「…」菜单，可预览原图、复制、保存、分享或删除单张截图。
 
