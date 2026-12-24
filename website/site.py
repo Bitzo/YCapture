@@ -16,6 +16,7 @@ base = (sys.argv[1] if len(sys.argv) > 1 else 'https://capture.alieliefun.com').
 repo = 'https://github.com/Bitzo/YCapture'
 download = repo + '/releases/latest'
 
+verification = '<meta name="google-site-verification" content="uD0cAnXugEoNj2QGLInQL1ekbN8IqZxwPJ9dbx5U43Y" />'
 paths = []
 
 def write_page(path, html):
@@ -37,6 +38,7 @@ write_page('', f'''<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+{verification}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>YCapture – Mac Screenshots · Mac 截图工具</title>
 <meta name="description" content="YCapture for macOS · 选择简体中文或英文版本。Choose a language to explore YCapture for Mac.">
@@ -115,6 +117,7 @@ for en in (False, True):
 <html lang="{lang}">
 <head>
 <meta charset="utf-8">
+{verification}
 <script defer src="../language.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
