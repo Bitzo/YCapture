@@ -1,0 +1,163 @@
+"""Run python3 website/site.py [public site URL] to regenerate both locales."""
+from site_content import sections, questions
+import json
+import sys
+import shutil
+from pathlib import Path
+
+project = Path(__file__).resolve().parent
+root = project / 'public'
+(root / 'en').mkdir(exist_ok=True)
+for asset in ('annotation.jpg', 'scroll.jpg', 'history.png', 'icon.png', 'preview.png'):
+    source = project.parent / 'docs' / 'assets' / ('ycapture-' + asset)
+    shutil.copyfile(source, root / 'assets' / source.name)
+base = (sys.argv[1] if len(sys.argv) > 1 else 'https://capture.alieliefun.com').rstrip('/') + '/'
+repo = 'https://github.com/Bitzo/YCapture'
+download = repo + '/releases/latest'
+
+language_script = '''<script>
+(() => {
+  const url = new URL(location.href)
+  if (location.protocol !== 'file:') {
+    document.addEventListener('DOMContentLoaded', () => {
+      const link = document.querySelector('.lang')
+      link.href = link.href.replace('index.html?', '?')
+    })
+  }
+  const explicit = url.searchParams.get('lang')
+  const current = document.documentElement.lang.split('-')[0]
+  const key = 'ycapture.language'
+  if (explicit === current) {
+    try {
+      localStorage.setItem(key, current)
+      if (location.protocol !== 'file:') {
+        url.searchParams.delete('lang')
+        history.replaceState(null, '', url)
+      }
+    } catch {}
+    return
+  }
+  // Keep direct English links stable. Only the homepage negotiates language.
+  if (current !== 'zh') return
+  let saved
+  try { saved = localStorage.getItem(key) } catch {}
+  const languages = navigator.languages?.length ? navigator.languages : [navigator.language]
+  const preferred = languages.map(tag => tag.toLowerCase().split('-')[0])
+    .find(lang => lang === 'zh' || lang === 'en')
+  if ((saved || preferred || 'en') === 'en') {
+    location.replace('en/' + (location.protocol === 'file:' ? 'index.html' : '') + url.search + url.hash)
+  }
+})()
+</script>'''
+
+for en in (False, True):
+    def t(zh, english):
+        return english if en else zh
+
+    lang = t('zh-CN', 'en')
+    url = base + t('', 'en/')
+    prefix = t('', '../')
+    title = t('YCapture – 免费开源的 Mac 截图、标注与滚动长截图工具',
+              'YCapture – Free, open-source Mac screenshot and annotation tool')
+    desc = t('用 YCapture 在 Mac 上截取区域、窗口或全屏，直接在选区添加箭头、编号和高亮。支持滚动长截图、桌面钉图和截图历史，适用于 macOS 14 及以上版本。',
+             'Capture a region, window or full screen on macOS 14+. Show a teammate where to click, stitch scrolling screenshots, pin references and reuse recent captures with YCapture.')
+    features = t('功能', 'Features')
+    guide = t('快速上手', 'Quick start')
+    button = t('免费下载 Mac 版', 'Download for Mac')
+    cta = f'<a class="cta" href="{download}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>{button}</a>'
+    data = {'@context':'https://schema.org','@type':'SoftwareApplication','name':'YCapture',
+            'url':url,'description':desc,'operatingSystem':'macOS 14+','applicationCategory':'UtilitiesApplication',
+            'downloadUrl':download,'image':base+'assets/ycapture-preview.png',
+            'offers':{'@type':'Offer','price':'0','priceCurrency':'USD'}}
+    cards = [
+        ('annotation.jpg', t('给同事标出操作顺序','Show a teammate where to click'),
+         t('用编号和箭头指向按钮，再高亮出发时间。标注可以移动、缩放、改样式，每种工具单独记住设置。','Number the steps, point to a button and highlight the time. Move, resize or restyle annotations. Each tool remembers its settings.'),
+         t('航班页面上的编号箭头和时间高亮','A numbered arrow and highlighted departure time')),
+        ('scroll.jpg',t('把长页面截成一张图','Capture the whole page'),
+         t('保存整篇攻略时，把固定的导航栏留在选区外。按 S 滚动，观察拼接预览，看到最后一条行程就确认复制。','Leave fixed navigation outside the selection. Press S, scroll through the itinerary and confirm when the last stop appears in the stitched preview.'),
+         t('网页选区和右侧长截图预览','A webpage selection beside its scrolling preview')),
+        ('history.png',t('随时取回之前的截图','Reuse recent screenshots'),
+         t('从菜单栏打开历史记录，点一下就能复制，或直接拖进文档。常用的参考图还可以钉在桌面上。','Open History from the menu bar. Click to copy, drag into a document, or pin a reference to your desktop.'),
+         t('历史记录与显示方式设置','Screenshot history and display settings'))]
+    items = ''.join(f'<article><div><h3>{h}</h3><p>{p}</p></div><img loading="lazy" width="{1500 if i==2 else 1100}" height="{840 if i==2 else 850}" src="{prefix}assets/ycapture-{src}" alt="{alt}"></article>\n' for i,(src,h,p,alt) in enumerate(cards))
+    reset_label = t('复位','Reset')
+    reset = f'<button hidden class="reset" type="button" aria-label="{reset_label}" title="{reset_label}"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3.5 10a8.5 8.5 0 1 1 1 7"/></svg></button>'
+    intro, tools = sections(t, prefix, repo, reset)
+    html = f'''<!doctype html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+{language_script}
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta name="description" content="{desc}">
+<link rel="canonical" href="{url}">
+<link rel="alternate" hreflang="zh-CN" href="{base}">
+<link rel="alternate" hreflang="en" href="{base}en/">
+<link rel="alternate" hreflang="x-default" href="{base}">
+<link rel="icon" href="{prefix}assets/ycapture-icon.png">
+<link rel="stylesheet" href="{prefix}site.css">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{desc}">
+<meta property="og:url" content="{url}">
+<meta property="og:image" content="{base}assets/ycapture-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{json.dumps(data,ensure_ascii=False)}</script>
+</head>
+<body>
+<header>
+<a class="brand" href="./"><img src="{prefix}assets/ycapture-icon.png" width="40" height="40" alt="">YCapture</a>
+<nav><a href="#capture">{features}</a><a href="#start">{guide}</a><a href="#faq">{t('常见问题','FAQ')}</a><a href="{repo}">GitHub ↗</a>
+<a class="lang" lang="{t('en','zh-CN')}" href="{t('en/index.html?lang=en','../index.html?lang=zh')}">{t('English','简体中文')}</a></nav>
+</header>
+<main>
+<section class="hero">
+<h1>{t('截下画面，','Capture it. ')}<span>{t('标出重点','Mark it up.')}</span></h1>
+<p>{t('免费开源的 Mac 截图工具。原位标注、滚动长截图，随手钉在桌面。','A free, open-source screenshot tool for Mac. Annotate, scroll and pin.')}</p>
+{cta}
+<small>macOS 14+　·　Apple silicon &amp; Intel</small>
+<div class="scene">
+<img class="photo" src="{prefix}assets/alps.webp" width="2172" height="724" fetchpriority="high" alt="{t('YCapture 选区框住山间的热气球，下方是标注工具栏','YCapture selection around a balloon over the Alps with the annotation toolbar below')}">
+<div class="frame" tabindex="0" role="group" aria-label="{t('截图选区演示','Capture selection demo')}"><b>576 × 576</b>
+{''.join(f'<i data-edge="{edge}"></i>' for edge in ('nw','n','ne','e','se','s','sw','w'))}</div>
+<div class="bar" aria-hidden="true"></div>
+{reset}
+</div>
+</section>
+{intro}
+<section id="features">
+<h2>{t('从截图到分享','From capture to clipboard')}</h2>
+<div class="cards">{items}</div>
+</section>
+{tools}
+<section id="start">
+<h2>{guide}</h2>
+<ol>
+<li>{t(f'在 <a href="{download}">GitHub Releases</a> 的 Assets 中下载 DMG。Apple 芯片选 arm64，Intel 选 x86_64。',f'Choose a DMG under Assets on <a href="{download}">GitHub Releases</a>. Use arm64 for Apple silicon or x86_64 for Intel.')}</li>
+<li>{t('打开 DMG，将 YCapture 拖入「应用程序」并启动。在「设置 → 通用 → 权限」中授权屏幕录制。','Open the DMG, drag YCapture to Applications and launch it. Allow screen recording in Settings → General → Permissions.')}</li>
+<li>{t('按 <kbd>⌥ ⇧ ⌘ 2</kbd>，拖动框选区域，点选窗口，或按 F 截取全屏。','Press <kbd>⌥ ⇧ ⌘ 2</kbd> and drag to select a region, click a window or press F for full screen.')}</li>
+</ol>
+{cta}
+</section>
+{questions(t,repo)}
+<section class="end"><img width="74" height="74" src="{prefix}assets/ycapture-icon.png" alt="">
+<h2>{t('试试你的第一张截图','Take your first screenshot')}</h2>
+{cta}</section>
+</main>
+<dialog aria-label="{t('功能截图','Feature preview')}"><button type="button" aria-label="{t('关闭','Close')}">×</button><img alt=""></dialog>
+<script defer src="{prefix}site.js"></script>
+<footer>YCapture · GPL-3.0 <a href="{repo}/releases">{t('版本记录','Releases')}</a><a href="{repo}/issues">{t('问题反馈','Feedback')} ↗</a></footer>
+</body>
+</html>
+'''
+    (root / t('index.html','en/index.html')).write_text(html,encoding='utf-8')
+
+(root / 'sitemap.xml').write_text(f'''<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>{base}</loc></url>
+  <url><loc>{base}en/</loc></url>
+</urlset>
+''')
+
+(root / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {base}sitemap.xml\n')
