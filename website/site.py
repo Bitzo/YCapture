@@ -1,4 +1,5 @@
 """Run python3 website/site.py [public site URL] to regenerate both locales."""
+from guides import guides
 from site_content import sections, questions
 import json
 import sys
@@ -7,7 +8,7 @@ from pathlib import Path
 
 project = Path(__file__).resolve().parent
 root = project / 'public'
-(root / 'en').mkdir(exist_ok=True)
+(root / 'assets').mkdir(exist_ok=True)
 for asset in ('annotation.jpg', 'scroll.jpg', 'history.png', 'icon.png', 'preview.png'):
     source = project.parent / 'docs' / 'assets' / ('ycapture-' + asset)
     shutil.copyfile(source, root / 'assets' / source.name)
@@ -15,48 +16,75 @@ base = (sys.argv[1] if len(sys.argv) > 1 else 'https://capture.alieliefun.com').
 repo = 'https://github.com/Bitzo/YCapture'
 download = repo + '/releases/latest'
 
-language_script = '''<script>
-(() => {
-  const url = new URL(location.href)
-  if (location.protocol !== 'file:') {
-    document.addEventListener('DOMContentLoaded', () => {
-      const link = document.querySelector('.lang')
-      link.href = link.href.replace('index.html?', '?')
-    })
-  }
-  const explicit = url.searchParams.get('lang')
-  const current = document.documentElement.lang.split('-')[0]
-  const key = 'ycapture.language'
-  if (explicit === current) {
-    try {
-      localStorage.setItem(key, current)
-      if (location.protocol !== 'file:') {
-        url.searchParams.delete('lang')
-        history.replaceState(null, '', url)
-      }
-    } catch {}
-    return
-  }
-  // Keep direct English links stable. Only the homepage negotiates language.
-  if (current !== 'zh') return
-  let saved
-  try { saved = localStorage.getItem(key) } catch {}
-  const languages = navigator.languages?.length ? navigator.languages : [navigator.language]
-  const preferred = languages.map(tag => tag.toLowerCase().split('-')[0])
-    .find(lang => lang === 'zh' || lang === 'en')
-  if ((saved || preferred || 'en') === 'en') {
-    location.replace('en/' + (location.protocol === 'file:' ? 'index.html' : '') + url.search + url.hash)
-  }
-})()
-</script>'''
+paths = []
+
+def write_page(path, html):
+    target = root / path
+    target.mkdir(parents=True, exist_ok=True)
+    (target / 'index.html').write_text(html, encoding='utf-8')
+    paths.append(path)
+
+
+def alternates(slug=''):
+    default = 'en/' + slug if slug else ''
+    return '\n'.join(
+        f'<link rel="alternate" hreflang="{lang}" href="{base}{path}">'
+        for lang, path in [('zh-CN', 'zh/' + slug), ('en', 'en/' + slug), ('x-default', default)]
+    )
+
+
+write_page('', f'''<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YCapture – Mac Screenshots · Mac 截图工具</title>
+<meta name="description" content="YCapture for macOS · 选择简体中文或英文版本。Choose a language to explore YCapture for Mac.">
+<link rel="canonical" href="{base}">
+{alternates()}
+<link rel="icon" href="assets/ycapture-icon.png">
+<link rel="stylesheet" href="site.css">
+<meta property="og:title" content="YCapture – Mac Screenshots · Mac 截图工具">
+<meta property="og:url" content="{base}">
+<meta property="og:image" content="{base}assets/ycapture-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<script>
+const url = new URL(location.href)
+const key = 'ycapture.language'
+const explicit = url.searchParams.get('lang')
+let saved
+try {{ saved = localStorage.getItem(key) }} catch {{}}
+if (['zh','en'].includes(explicit)) {{
+  saved = explicit
+  try {{ localStorage.setItem(key, saved) }} catch {{}}
+  url.searchParams.delete('lang')
+}}
+const languages = navigator.languages?.length ? navigator.languages : [navigator.language]
+const preferred = languages.map(tag => tag.toLowerCase().split('-')[0])
+  .find(lang => lang === 'zh' || lang === 'en')
+const locale = ['zh','en'].includes(saved) ? saved : preferred || 'en'
+location.replace(locale + '/' + (location.protocol === 'file:' ? 'index.html' : '') + url.search + url.hash)
+</script>
+</head>
+<body><main><section class="end">
+<img width="80" height="80" src="assets/ycapture-icon.png" alt="">
+<h1>YCapture</h1>
+<a class="cta" href="zh/" lang="zh-CN">简体中文</a>
+<a class="cta" href="en/">English</a>
+</section></main></body>
+</html>
+''')
 
 for en in (False, True):
     def t(zh, english):
         return english if en else zh
 
     lang = t('zh-CN', 'en')
-    url = base + t('', 'en/')
-    prefix = t('', '../')
+    locale = t('zh/', 'en/')
+    other = t('en/', 'zh/')
+    url = base + locale
+    prefix = '../'
+    topics = guides(t)
     title = t('YCapture – 免费开源的 Mac 截图、标注与滚动长截图工具',
               'YCapture – Free, open-source Mac screenshot and annotation tool')
     desc = t('用 YCapture 在 Mac 上截取区域、窗口或全屏，直接在选区添加箭头、编号和高亮。支持滚动长截图、桌面钉图和截图历史，适用于 macOS 14 及以上版本。',
@@ -87,14 +115,12 @@ for en in (False, True):
 <html lang="{lang}">
 <head>
 <meta charset="utf-8">
-{language_script}
+<script defer src="../language.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <meta name="description" content="{desc}">
 <link rel="canonical" href="{url}">
-<link rel="alternate" hreflang="zh-CN" href="{base}">
-<link rel="alternate" hreflang="en" href="{base}en/">
-<link rel="alternate" hreflang="x-default" href="{base}">
+{alternates()}
 <link rel="icon" href="{prefix}assets/ycapture-icon.png">
 <link rel="stylesheet" href="{prefix}site.css">
 <meta property="og:type" content="website">
@@ -109,7 +135,7 @@ for en in (False, True):
 <header>
 <a class="brand" href="./"><img src="{prefix}assets/ycapture-icon.png" width="40" height="40" alt="">YCapture</a>
 <nav><a href="#capture">{features}</a><a href="#start">{guide}</a><a href="#faq">{t('常见问题','FAQ')}</a><a href="{repo}">GitHub ↗</a>
-<a class="lang" lang="{t('en','zh-CN')}" href="{t('en/index.html?lang=en','../index.html?lang=zh')}">{t('English','简体中文')}</a></nav>
+<a class="lang" lang="{t('en','zh-CN')}" href="../{other}">{t('English','简体中文')}</a></nav>
 </header>
 <main>
 <section class="hero">
@@ -129,6 +155,9 @@ for en in (False, True):
 <section id="features">
 <h2>{t('从截图到分享','From capture to clipboard')}</h2>
 <div class="cards">{items}</div>
+<div class="guides">
+{''.join(f'<a href="{slug}/">{topic[0]} →</a>' for slug,topic in topics.items())}
+</div>
 </section>
 {tools}
 <section id="start">
@@ -151,12 +180,60 @@ for en in (False, True):
 </body>
 </html>
 '''
-    (root / t('index.html','en/index.html')).write_text(html,encoding='utf-8')
+    write_page(locale, html)
+    for slug, (name, summary, steps, tip) in topics.items():
+        path = slug + '/'
+        page = url + path
+        heading = name + ' – YCapture'
+        links = ''.join(f'<a href="../{key}/">{topic[0]} →</a>'
+                        for key, topic in topics.items() if key != slug)
+        if slug == 'pin-screenshot':
+            visual = '<div class="canvas"><div class="pinned"><img src="../../assets/ycapture-annotation.jpg" alt="' + name + '"></div></div>'
+        else:
+            card = cards[0 if slug == 'annotate-screenshot' else 1]
+            visual = f'<img width="1100" height="850" src="../../assets/ycapture-{card[0]}" alt="{card[3]}">'
+        write_page(locale + path, f'''<!doctype html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{heading}</title>
+<meta name="description" content="{summary}">
+<link rel="canonical" href="{page}">
+{alternates(path)}
+<link rel="icon" href="../../assets/ycapture-icon.png">
+<link rel="stylesheet" href="../../site.css">
+<script defer src="../../language.js"></script>
+<meta property="og:type" content="article">
+<meta property="og:title" content="{heading}">
+<meta property="og:description" content="{summary}">
+<meta property="og:url" content="{page}">
+<meta property="og:image" content="{base}assets/ycapture-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<header>
+<a class="brand" href="../"><img src="../../assets/ycapture-icon.png" width="40" height="40" alt="">YCapture</a>
+<nav><a href="../#features">{features}</a><a href="../#start">{guide}</a><a href="{repo}">GitHub ↗</a>
+<a class="lang" lang="{t('en','zh-CN')}" href="../../{other}{path}">{t('English','简体中文')}</a></nav>
+</header>
+<main class="tutorial">
+<section><h1>{name}</h1><p>{summary}</p>
+<div class="walkthrough">{visual}
+<div><ol>{''.join(f'<li>{step}</li>' for step in steps)}</ol><p>{tip}</p></div></div>
+{cta}
+<small>macOS 14+ · Apple silicon &amp; Intel</small>
+<h2>{t('更多使用指南','More guides')}</h2>
+<div class="guides">{links}</div>
+</section></main>
+<footer>YCapture · GPL-3.0 <a href="../">← {t('返回首页','Home')}</a></footer>
+</body></html>
+''')
 
+entries = '\n'.join(f'  <url><loc>{base}{path}</loc></url>' for path in paths)
 (root / 'sitemap.xml').write_text(f'''<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>{base}</loc></url>
-  <url><loc>{base}en/</loc></url>
+{entries}
 </urlset>
 ''')
 

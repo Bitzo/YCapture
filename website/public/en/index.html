@@ -2,45 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>
-(() => {
-  const url = new URL(location.href)
-  if (location.protocol !== 'file:') {
-    document.addEventListener('DOMContentLoaded', () => {
-      const link = document.querySelector('.lang')
-      link.href = link.href.replace('index.html?', '?')
-    })
-  }
-  const explicit = url.searchParams.get('lang')
-  const current = document.documentElement.lang.split('-')[0]
-  const key = 'ycapture.language'
-  if (explicit === current) {
-    try {
-      localStorage.setItem(key, current)
-      if (location.protocol !== 'file:') {
-        url.searchParams.delete('lang')
-        history.replaceState(null, '', url)
-      }
-    } catch {}
-    return
-  }
-  // Keep direct English links stable. Only the homepage negotiates language.
-  if (current !== 'zh') return
-  let saved
-  try { saved = localStorage.getItem(key) } catch {}
-  const languages = navigator.languages?.length ? navigator.languages : [navigator.language]
-  const preferred = languages.map(tag => tag.toLowerCase().split('-')[0])
-    .find(lang => lang === 'zh' || lang === 'en')
-  if ((saved || preferred || 'en') === 'en') {
-    location.replace('en/' + (location.protocol === 'file:' ? 'index.html' : '') + url.search + url.hash)
-  }
-})()
-</script>
+<script defer src="../language.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>YCapture – Free, open-source Mac screenshot and annotation tool</title>
 <meta name="description" content="Capture a region, window or full screen on macOS 14+. Show a teammate where to click, stitch scrolling screenshots, pin references and reuse recent captures with YCapture.">
 <link rel="canonical" href="https://capture.alieliefun.com/en/">
-<link rel="alternate" hreflang="zh-CN" href="https://capture.alieliefun.com/">
+<link rel="alternate" hreflang="zh-CN" href="https://capture.alieliefun.com/zh/">
 <link rel="alternate" hreflang="en" href="https://capture.alieliefun.com/en/">
 <link rel="alternate" hreflang="x-default" href="https://capture.alieliefun.com/">
 <link rel="icon" href="../assets/ycapture-icon.png">
@@ -57,7 +24,7 @@
 <header>
 <a class="brand" href="./"><img src="../assets/ycapture-icon.png" width="40" height="40" alt="">YCapture</a>
 <nav><a href="#capture">Features</a><a href="#start">Quick start</a><a href="#faq">FAQ</a><a href="https://github.com/Bitzo/YCapture">GitHub ↗</a>
-<a class="lang" lang="zh-CN" href="../index.html?lang=zh">简体中文</a></nav>
+<a class="lang" lang="zh-CN" href="../zh/">简体中文</a></nav>
 </header>
 <main>
 <section class="hero">
@@ -87,6 +54,9 @@
 <div class="cards"><article><div><h3>Show a teammate where to click</h3><p>Number the steps, point to a button and highlight the time. Move, resize or restyle annotations. Each tool remembers its settings.</p></div><img loading="lazy" width="1100" height="850" src="../assets/ycapture-annotation.jpg" alt="A numbered arrow and highlighted departure time"></article>
 <article><div><h3>Capture the whole page</h3><p>Leave fixed navigation outside the selection. Press S, scroll through the itinerary and confirm when the last stop appears in the stitched preview.</p></div><img loading="lazy" width="1100" height="850" src="../assets/ycapture-scroll.jpg" alt="A webpage selection beside its scrolling preview"></article>
 <article><div><h3>Reuse recent screenshots</h3><p>Open History from the menu bar. Click to copy, drag into a document, or pin a reference to your desktop.</p></div><img loading="lazy" width="1500" height="840" src="../assets/ycapture-history.png" alt="Screenshot history and display settings"></article>
+</div>
+<div class="guides">
+<a href="scrolling-screenshot/">Scrolling screenshots on Mac →</a><a href="annotate-screenshot/">Annotate screenshots on Mac →</a><a href="pin-screenshot/">Pin screenshots on Mac →</a>
 </div>
 </section>
 

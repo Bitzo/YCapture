@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://capture.alieliefun.com/</loc></url>
+  <url><loc>https://capture.alieliefun.com/zh/</loc></url>
+  <url><loc>https://capture.alieliefun.com/zh/scrolling-screenshot/</loc></url>
+  <url><loc>https://capture.alieliefun.com/zh/annotate-screenshot/</loc></url>
+  <url><loc>https://capture.alieliefun.com/zh/pin-screenshot/</loc></url>
   <url><loc>https://capture.alieliefun.com/en/</loc></url>
+  <url><loc>https://capture.alieliefun.com/en/scrolling-screenshot/</loc></url>
+  <url><loc>https://capture.alieliefun.com/en/annotate-screenshot/</loc></url>
+  <url><loc>https://capture.alieliefun.com/en/pin-screenshot/</loc></url>
 </urlset>

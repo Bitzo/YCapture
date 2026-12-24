@@ -11,6 +11,7 @@
   </p>
   <p>
     <a href="README.zh-CN.md">简体中文</a> ·
+    <a href="https://capture.alieliefun.com/en/">Website</a> ·
     <a href="https://github.com/Bitzo/YCapture/releases/latest"><strong>Download</strong></a> ·
     <a href="#quick-start">Quick Start</a> ·
     <a href="CHANGELOG.md">Changelog</a> ·

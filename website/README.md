@@ -1,7 +1,7 @@
 # YCapture 官网
 
-Cloudflare Workers Static Assets 只发布 `public/`。中英文地址分别是
-`https://capture.alieliefun.com/` 和 `https://capture.alieliefun.com/en/`。
+Cloudflare Workers Static Assets 只发布 `public/`。仅根路径按浏览器首选语言或用户手动选择跳转。中英文固定地址分别是
+`https://capture.alieliefun.com/zh/` 和 `https://capture.alieliefun.com/en/`。
 安装包仍托管在 GitHub Releases。
 
 ## 本地开发
@@ -19,7 +19,7 @@ npm run dev
 打开 Wrangler 输出的本地地址。检查语言切换时可使用无痕窗口清除先前选择。
 `npm run check` 使用 Wrangler dry-run，不发布。
 
-编辑 `site.py` 和 `site_content.py` 后运行 `npm run build`。脚本生成两种语言的
+编辑 `site.py` 、`site_content.py` 和 `guides.py` 后运行 `npm run build`。脚本生成两种语言的
 HTML、robots.txt 和 sitemap.xml，并从仓库的 `docs/assets/` 同步 README 共用图片。
 CSS、JavaScript、404 页面和 WebP 素材直接维护在 `public/`。提交时包含生成文件。
 改域名时同步调整 `site.py` 的默认地址和 `wrangler.jsonc` 的 routes，再重新生成。
