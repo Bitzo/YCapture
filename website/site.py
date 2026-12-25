@@ -17,6 +17,13 @@ repo = 'https://github.com/Bitzo/YCapture'
 download = repo + '/releases/latest'
 
 verification = '<meta name="google-site-verification" content="uD0cAnXugEoNj2QGLInQL1ekbN8IqZxwPJ9dbx5U43Y" />'
+website = json.dumps({
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    'name': 'YCapture',
+    'url': base,
+})
+site_schema = f'<script type="application/ld+json">{website}</script>'
 paths = []
 
 def write_page(path, html):
@@ -44,7 +51,9 @@ write_page('', f'''<!doctype html>
 <meta name="description" content="YCapture for macOS · 选择简体中文或英文版本。Choose a language to explore YCapture for Mac.">
 <link rel="canonical" href="{base}">
 {alternates()}
-<link rel="icon" href="assets/ycapture-icon.png">
+<link rel="icon" type="image/png" sizes="256x256" href="assets/ycapture-icon.png">
+<meta property="og:site_name" content="YCapture">
+{site_schema}
 <link rel="stylesheet" href="site.css">
 <meta property="og:title" content="YCapture – Mac Screenshots · Mac 截图工具">
 <meta property="og:url" content="{base}">
@@ -124,7 +133,9 @@ for en in (False, True):
 <meta name="description" content="{desc}">
 <link rel="canonical" href="{url}">
 {alternates()}
-<link rel="icon" href="{prefix}assets/ycapture-icon.png">
+<link rel="icon" type="image/png" sizes="256x256" href="{prefix}assets/ycapture-icon.png">
+<meta property="og:site_name" content="YCapture">
+{site_schema}
 <link rel="stylesheet" href="{prefix}site.css">
 <meta property="og:type" content="website">
 <meta property="og:title" content="{title}">
@@ -204,7 +215,8 @@ for en in (False, True):
 <meta name="description" content="{summary}">
 <link rel="canonical" href="{page}">
 {alternates(path)}
-<link rel="icon" href="../../assets/ycapture-icon.png">
+<link rel="icon" type="image/png" sizes="256x256" href="../../assets/ycapture-icon.png">
+<meta property="og:site_name" content="YCapture">
 <link rel="stylesheet" href="../../site.css">
 <script defer src="../../language.js"></script>
 <meta property="og:type" content="article">
