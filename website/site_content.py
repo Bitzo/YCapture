@@ -13,12 +13,27 @@ def sections(t, prefix, repo, reset):
             result.append(f'<div><h3>{heading}</h3><p>{body}</p></div>')
         return '\n'.join(result)
 
-    modes = blocks("""
-区域截图~拖动框选，用辅助线对齐边缘。查看实时尺寸和宽高比，再微调选区。|Region~Drag to select. Use the guides to align edges and check the dimensions and aspect ratio as you adjust.
-窗口截图~悬停高亮窗口，单击截取。在「设置 → 截图」预览透明阴影，调整浓度、模糊和偏移。|Window~Hover to highlight a window and click. Preview a transparent shadow under Settings → Capture and adjust opacity, blur and offset.
-整屏截图~有多台显示器？先把指针移到目标屏幕，在框选前按 F，只截这一屏。|Full screen~Using two displays? Move the pointer to the one you want and press F before drawing a selection.
-滚动截图~框住能滚动的内容，按 S。网页往下滚，宽表格往右滚，确认后复制拼好的长图。|Scrolling~Select the content and press S. Scroll down a page or across a wide table, then confirm to copy the stitched image.
+    scenes = {
+        'region': '<i class="landscape"><b class="crop"></b></i>',
+        'window': '<i class="pane back"></i><i class="pane front"></i>',
+        'display': '<i class="monitor secondary"></i><i class="monitor primary"></i>',
+        'scroll': '<i class="paper"><b></b></i><i class="strip"><b></b></i>',
+    }
+    captions = pairs("""
+区域截图~拖动框选，借助辅助线对齐边缘，实时查看尺寸和宽高比。|Region~Drag to select an area. Align the edges with guides and check dimensions as you go.
+窗口截图~悬停高亮窗口，单击截取。可自定义窗口阴影。|Window~Hover to highlight a window, then click to capture it with an optional shadow.
+整屏截图~将指针移到目标屏幕，框选前按 F，只截这一屏。|Full screen~Move the pointer to the display you want and press F before selecting an area.
+滚动截图~框选后按 S，纵向或横向滚动，实时预览拼接结果。|Scrolling~Select an area and press S. Scroll down or sideways to preview the stitched image.
 """)
+    modes = ''
+    for (kind, scene), caption in zip(scenes.items(), captions):
+        heading, body = caption.split('~')
+        label = t(f'重播{heading}演示', f'Replay {heading.lower()} capture demo')
+        modes += f'''<div class="mode">
+<div class="mini {kind}" aria-hidden="true">{scene}</div>
+<h3>{heading}</h3><p>{body}</p>
+<button hidden type="button" aria-label="{label}" title="{label}">↻</button>
+</div>'''
     intro = f'''
 <section id="capture">
 <h2>{t('一个快捷键，四种截法','One shortcut, four ways to capture')}</h2>
@@ -27,9 +42,9 @@ def sections(t, prefix, repo, reset):
 </section>'''
 
     output = blocks("""
-刚截完，直接拖走~缩略图默认在右下角停留 8 秒，悬停暂停计时。单击看原图，拖入访达、聊天或文档。右键可复制、保存、分享或关闭。关闭缩略图会保留已缓存的截图。|Drag it straight into a conversation~The thumbnail stays in the lower right for eight seconds by default. Hover to pause, click to preview or drag to Finder, a chat or a document. Right-click to copy, save, share or dismiss. Dismissing keeps the history entry.
-换台设备，隔空投送~标注时按 D 打开 macOS 隔空投送。要在当前 Mac 上继续写文档，点「完成」复制，再到文档里粘贴。|Send it to another device~Press D while annotating to open AirDrop. If you’re writing on the same Mac, click Done to copy and paste the result into your document.
-留作资料，保存 PNG~在「设置 → 截图」指定目录或每次询问。用文字和日期时间组合文件名，选择重名编号样式。默认示例 <code>YCapture_2026-12-24_09.30.05.png</code>。|Keep a PNG for later~In Settings → Capture, choose a folder or ask each time. Combine text and date fields and pick a numbering style for duplicates. A default filename looks like <code>YCapture_2026-12-24_09.30.05.png</code>.
+拖动缩略图~单击缩略图预览原图，或直接拖进访达、聊天窗口和文档。|Drag and drop~Click the thumbnail for a full-size preview or drag it into Finder, a chat, or a document.
+隔空投送~标注时按 D 打开隔空投送，把截图发到附近的 Mac、iPhone 或 iPad。|Share via AirDrop~Press D while annotating to send a screenshot to a nearby Mac, iPhone, or iPad.
+保存为 PNG~自定义保存目录和文件名模板，用日期、时间和序号整理截图。|Save as PNG~Choose a folder and customize filenames with dates, times, and numbers to keep screenshots organized.
 """)
     opacity = t('钉图不透明度','Pin opacity')
     pin = f'''

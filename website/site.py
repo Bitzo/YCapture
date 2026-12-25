@@ -9,7 +9,7 @@ from pathlib import Path
 project = Path(__file__).resolve().parent
 root = project / 'public'
 (root / 'assets').mkdir(exist_ok=True)
-for asset in ('annotation.jpg', 'scroll.jpg', 'history.png', 'icon.png', 'preview.png'):
+for asset in ('annotation.jpg', 'scroll.jpg', 'history.png', 'history-en.png', 'icon.png', 'preview.png'):
     source = project.parent / 'docs' / 'assets' / ('ycapture-' + asset)
     shutil.copyfile(source, root / 'assets' / source.name)
 base = (sys.argv[1] if len(sys.argv) > 1 else 'https://capture.alieliefun.com').rstrip('/') + '/'
@@ -100,14 +100,14 @@ for en in (False, True):
             'downloadUrl':download,'image':base+'assets/ycapture-preview.png',
             'offers':{'@type':'Offer','price':'0','priceCurrency':'USD'}}
     cards = [
-        ('annotation.jpg', t('给同事标出操作顺序','Show a teammate where to click'),
-         t('用编号和箭头指向按钮，再高亮出发时间。标注可以移动、缩放、改样式，每种工具单独记住设置。','Number the steps, point to a button and highlight the time. Move, resize or restyle annotations. Each tool remembers its settings.'),
+        ('annotation.jpg', t('在截图上标出重点','Show a teammate where to click'),
+         t('用箭头和序号说明步骤，用荧光笔突出时间，用马赛克或模糊遮挡个人信息。每种工具都会记住上次的样式。','Number the steps, point to buttons with arrows, and highlight key details. Pixelate or blur personal information. Each tool remembers its style.'),
          t('航班页面上的编号箭头和时间高亮','A numbered arrow and highlighted departure time')),
         ('scroll.jpg',t('把长页面截成一张图','Capture the whole page'),
          t('保存整篇攻略时，把固定的导航栏留在选区外。按 S 滚动，观察拼接预览，看到最后一条行程就确认复制。','Leave fixed navigation outside the selection. Press S, scroll through the itinerary and confirm when the last stop appears in the stitched preview.'),
          t('网页选区和右侧长截图预览','A webpage selection beside its scrolling preview')),
-        ('history.png',t('随时取回之前的截图','Reuse recent screenshots'),
-         t('从菜单栏打开历史记录，点一下就能复制，或直接拖进文档。常用的参考图还可以钉在桌面上。','Open History from the menu bar. Click to copy, drag into a document, or pin a reference to your desktop.'),
+        (t('history.png','history-en.png'),t('随时取回之前的截图','Reuse recent screenshots'),
+         t('从菜单栏或屏幕刘海打开最近的截图。单击复制，或直接拖进聊天窗口和文档。','Open recent captures from the menu bar or the notch on supported Macs. Click to copy or drag a screenshot into a chat or document.'),
          t('历史记录与显示方式设置','Screenshot history and display settings'))]
     items = ''.join(f'<article><div><h3>{h}</h3><p>{p}</p></div><img loading="lazy" width="{1500 if i==2 else 1100}" height="{840 if i==2 else 850}" src="{prefix}assets/ycapture-{src}" alt="{alt}"></article>\n' for i,(src,h,p,alt) in enumerate(cards))
     reset_label = t('复位','Reset')
@@ -143,7 +143,7 @@ for en in (False, True):
 <main>
 <section class="hero">
 <h1>{t('截下画面，','Capture it. ')}<span>{t('标出重点','Mark it up.')}</span></h1>
-<p>{t('免费开源的 Mac 截图工具。原位标注、滚动长截图，随手钉在桌面。','A free, open-source screenshot tool for Mac. Annotate, scroll and pin.')}</p>
+<p>{t('免费开源的 Mac 截图工具。原位标注、滚动长截图、桌面钉图，离线也能用。','A free, open-source screenshot app for Mac. Annotate, capture scrolling pages, and pin screenshots, even offline.')}</p>
 {cta}
 <small>macOS 14+　·　Apple silicon &amp; Intel</small>
 <div class="scene">
@@ -151,12 +151,12 @@ for en in (False, True):
 <div class="frame" tabindex="0" role="group" aria-label="{t('截图选区演示','Capture selection demo')}"><b>576 × 576</b>
 {''.join(f'<i data-edge="{edge}"></i>' for edge in ('nw','n','ne','e','se','s','sw','w'))}</div>
 <div class="bar" aria-hidden="true"></div>
-{reset}
 </div>
+<div class="scene-controls"><small class="hint">{t('试着拖动选区，或拖动边角调整大小。','Try moving the selection or dragging a corner to resize it.')}</small>{reset}</div>
 </section>
 {intro}
 <section id="features">
-<h2>{t('从截图到分享','From capture to clipboard')}</h2>
+<h2>{t('标注、拼接与回看','Annotate, stitch, and reuse screenshots')}</h2>
 <div class="cards">{items}</div>
 <div class="guides">
 {''.join(f'<a href="{slug}/">{topic[0]} →</a>' for slug,topic in topics.items())}
@@ -168,7 +168,7 @@ for en in (False, True):
 <ol>
 <li>{t(f'在 <a href="{download}">GitHub Releases</a> 的 Assets 中下载 DMG。Apple 芯片选 arm64，Intel 选 x86_64。',f'Choose a DMG under Assets on <a href="{download}">GitHub Releases</a>. Use arm64 for Apple silicon or x86_64 for Intel.')}</li>
 <li>{t('打开 DMG，将 YCapture 拖入「应用程序」并启动。在「设置 → 通用 → 权限」中授权屏幕录制。','Open the DMG, drag YCapture to Applications and launch it. Allow screen recording in Settings → General → Permissions.')}</li>
-<li>{t('按 <kbd>⌥ ⇧ ⌘ 2</kbd>，拖动框选区域，点选窗口，或按 F 截取全屏。','Press <kbd>⌥ ⇧ ⌘ 2</kbd> and drag to select a region, click a window or press F for full screen.')}</li>
+<li>{t('按 <kbd>⌥ ⇧ ⌘ 2</kbd> 框选区域或点选窗口。点击「完成」复制截图，未选中或编辑标注时也可按回车。','Press <kbd>⌥ ⇧ ⌘ 2</kbd> and select a region or window. Click Done to copy, or press Return when no annotation is selected or being edited.')}</li>
 </ol>
 {cta}
 </section>
@@ -179,7 +179,7 @@ for en in (False, True):
 </main>
 <dialog aria-label="{t('功能截图','Feature preview')}"><button type="button" aria-label="{t('关闭','Close')}">×</button><img alt=""></dialog>
 <script defer src="{prefix}site.js"></script>
-<footer>YCapture · GPL-3.0 <a href="{repo}/releases">{t('版本记录','Releases')}</a><a href="{repo}/issues">{t('问题反馈','Feedback')} ↗</a></footer>
+<footer>YCapture · GPL-3.0 <a href="{repo}/blob/main/{t('CHANGELOG.zh-CN.md','CHANGELOG.md')}">{t('更新日志','Changelog')}</a><a href="{repo}/releases">{t('历史版本','Releases')}</a><a href="{repo}/issues">{t('问题反馈','Feedback')} ↗</a></footer>
 </body>
 </html>
 '''

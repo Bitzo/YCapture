@@ -30,7 +30,7 @@
 <main>
 <section class="hero">
 <h1>Capture it. <span>Mark it up.</span></h1>
-<p>A free, open-source screenshot tool for Mac. Annotate, scroll and pin.</p>
+<p>A free, open-source screenshot app for Mac. Annotate, capture scrolling pages, and pin screenshots, even offline.</p>
 <a class="cta" href="https://github.com/Bitzo/YCapture/releases/latest"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Download for Mac</a>
 <small>macOS 14+　·　Apple silicon &amp; Intel</small>
 <div class="scene">
@@ -38,23 +38,36 @@
 <div class="frame" tabindex="0" role="group" aria-label="Capture selection demo"><b>576 × 576</b>
 <i data-edge="nw"></i><i data-edge="n"></i><i data-edge="ne"></i><i data-edge="e"></i><i data-edge="se"></i><i data-edge="s"></i><i data-edge="sw"></i><i data-edge="w"></i></div>
 <div class="bar" aria-hidden="true"></div>
-<button hidden class="reset" type="button" aria-label="Reset" title="Reset"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3.5 10a8.5 8.5 0 1 1 1 7"/></svg></button>
 </div>
+<div class="scene-controls"><small class="hint">Try moving the selection or dragging a corner to resize it.</small><button hidden class="reset" type="button" aria-label="Reset" title="Reset"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3.5 10a8.5 8.5 0 1 1 1 7"/></svg></button></div>
 </section>
 
 <section id="capture">
 <h2>One shortcut, four ways to capture</h2>
 <p>Press <kbd>⌥ ⇧ ⌘ 2</kbd> to start, or choose Capture in the menu bar.</p>
-<div class="modes"><div><h3>Region</h3><p>Drag to select. Use the guides to align edges and check the dimensions and aspect ratio as you adjust.</p></div>
-<div><h3>Window</h3><p>Hover to highlight a window and click. Preview a transparent shadow under Settings → Capture and adjust opacity, blur and offset.</p></div>
-<div><h3>Full screen</h3><p>Using two displays? Move the pointer to the one you want and press F before drawing a selection.</p></div>
-<div><h3>Scrolling</h3><p>Select the content and press S. Scroll down a page or across a wide table, then confirm to copy the stitched image.</p></div></div>
+<div class="modes"><div class="mode">
+<div class="mini region" aria-hidden="true"><i class="landscape"><b class="crop"></b></i></div>
+<h3>Region</h3><p>Drag to select an area. Align the edges with guides and check dimensions as you go.</p>
+<button hidden type="button" aria-label="Replay region capture demo" title="Replay region capture demo">↻</button>
+</div><div class="mode">
+<div class="mini window" aria-hidden="true"><i class="pane back"></i><i class="pane front"></i></div>
+<h3>Window</h3><p>Hover to highlight a window, then click to capture it with an optional shadow.</p>
+<button hidden type="button" aria-label="Replay window capture demo" title="Replay window capture demo">↻</button>
+</div><div class="mode">
+<div class="mini display" aria-hidden="true"><i class="monitor secondary"></i><i class="monitor primary"></i></div>
+<h3>Full screen</h3><p>Move the pointer to the display you want and press F before selecting an area.</p>
+<button hidden type="button" aria-label="Replay full screen capture demo" title="Replay full screen capture demo">↻</button>
+</div><div class="mode">
+<div class="mini scroll" aria-hidden="true"><i class="paper"><b></b></i><i class="strip"><b></b></i></div>
+<h3>Scrolling</h3><p>Select an area and press S. Scroll down or sideways to preview the stitched image.</p>
+<button hidden type="button" aria-label="Replay scrolling capture demo" title="Replay scrolling capture demo">↻</button>
+</div></div>
 </section>
 <section id="features">
-<h2>From capture to clipboard</h2>
-<div class="cards"><article><div><h3>Show a teammate where to click</h3><p>Number the steps, point to a button and highlight the time. Move, resize or restyle annotations. Each tool remembers its settings.</p></div><img loading="lazy" width="1100" height="850" src="../assets/ycapture-annotation.jpg" alt="A numbered arrow and highlighted departure time"></article>
+<h2>Annotate, stitch, and reuse screenshots</h2>
+<div class="cards"><article><div><h3>Show a teammate where to click</h3><p>Number the steps, point to buttons with arrows, and highlight key details. Pixelate or blur personal information. Each tool remembers its style.</p></div><img loading="lazy" width="1100" height="850" src="../assets/ycapture-annotation.jpg" alt="A numbered arrow and highlighted departure time"></article>
 <article><div><h3>Capture the whole page</h3><p>Leave fixed navigation outside the selection. Press S, scroll through the itinerary and confirm when the last stop appears in the stitched preview.</p></div><img loading="lazy" width="1100" height="850" src="../assets/ycapture-scroll.jpg" alt="A webpage selection beside its scrolling preview"></article>
-<article><div><h3>Reuse recent screenshots</h3><p>Open History from the menu bar. Click to copy, drag into a document, or pin a reference to your desktop.</p></div><img loading="lazy" width="1500" height="840" src="../assets/ycapture-history.png" alt="Screenshot history and display settings"></article>
+<article><div><h3>Reuse recent screenshots</h3><p>Open recent captures from the menu bar or the notch on supported Macs. Click to copy or drag a screenshot into a chat or document.</p></div><img loading="lazy" width="1500" height="840" src="../assets/ycapture-history-en.png" alt="Screenshot history and display settings"></article>
 </div>
 <div class="guides">
 <a href="scrolling-screenshot/">Scrolling screenshots on Mac →</a><a href="annotate-screenshot/">Annotate screenshots on Mac →</a><a href="pin-screenshot/">Pin screenshots on Mac →</a>
@@ -70,16 +83,16 @@
 </div>
 <div class="canvas"><div class="pinned" tabindex="0" role="group" aria-label="Drag the pin or use the arrow keys"><img width="1100" height="850" src="../assets/ycapture-annotation.jpg" loading="lazy" alt="Pin opacity example"></div><button hidden class="reset" type="button" aria-label="Reset" title="Reset"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3.5 10a8.5 8.5 0 1 1 1 7"/></svg></button></div>
 </div>
-<div class="delivery"><div><h3>Drag it straight into a conversation</h3><p>The thumbnail stays in the lower right for eight seconds by default. Hover to pause, click to preview or drag to Finder, a chat or a document. Right-click to copy, save, share or dismiss. Dismissing keeps the history entry.</p></div>
-<div><h3>Send it to another device</h3><p>Press D while annotating to open AirDrop. If you’re writing on the same Mac, click Done to copy and paste the result into your document.</p></div>
-<div><h3>Keep a PNG for later</h3><p>In Settings → Capture, choose a folder or ask each time. Combine text and date fields and pick a numbering style for duplicates. A default filename looks like <code>YCapture_2026-12-24_09.30.05.png</code>.</p></div></div>
+<div class="delivery"><div><h3>Drag and drop</h3><p>Click the thumbnail for a full-size preview or drag it into Finder, a chat, or a document.</p></div>
+<div><h3>Share via AirDrop</h3><p>Press D while annotating to send a screenshot to a nearby Mac, iPhone, or iPad.</p></div>
+<div><h3>Save as PNG</h3><p>Choose a folder and customize filenames with dates, times, and numbers to keep screenshots organized.</p></div></div>
 </section>
 <section id="start">
 <h2>Quick start</h2>
 <ol>
 <li>Choose a DMG under Assets on <a href="https://github.com/Bitzo/YCapture/releases/latest">GitHub Releases</a>. Use arm64 for Apple silicon or x86_64 for Intel.</li>
 <li>Open the DMG, drag YCapture to Applications and launch it. Allow screen recording in Settings → General → Permissions.</li>
-<li>Press <kbd>⌥ ⇧ ⌘ 2</kbd> and drag to select a region, click a window or press F for full screen.</li>
+<li>Press <kbd>⌥ ⇧ ⌘ 2</kbd> and select a region or window. Click Done to copy, or press Return when no annotation is selected or being edited.</li>
 </ol>
 <a class="cta" href="https://github.com/Bitzo/YCapture/releases/latest"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Download for Mac</a>
 </section>
@@ -98,6 +111,6 @@
 </main>
 <dialog aria-label="Feature preview"><button type="button" aria-label="Close">×</button><img alt=""></dialog>
 <script defer src="../site.js"></script>
-<footer>YCapture · GPL-3.0 <a href="https://github.com/Bitzo/YCapture/releases">Releases</a><a href="https://github.com/Bitzo/YCapture/issues">Feedback ↗</a></footer>
+<footer>YCapture · GPL-3.0 <a href="https://github.com/Bitzo/YCapture/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/Bitzo/YCapture/releases">Releases</a><a href="https://github.com/Bitzo/YCapture/issues">Feedback ↗</a></footer>
 </body>
 </html>

@@ -9,7 +9,7 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 
 function enableDemo(box, isSelection) {
   const stage = box.parentElement
-  const resetButton = stage.querySelector('.reset')
+  const resetButton = (isSelection ? stage.parentElement.querySelector('.scene-controls') : stage).querySelector('.reset')
   const bar = stage.querySelector('.bar')
   const dimensions = box.querySelector('b')
   let drag
@@ -65,6 +65,11 @@ function enableDemo(box, isSelection) {
   }
 
   box.classList.add('interactive')
+  // Settle the preview before measuring its bounds for a drag or keyboard move.
+  const settle = () => stage.classList.add('settled')
+  stage.addEventListener('pointerdown', settle, {capture:true, once:true})
+  stage.addEventListener('keydown', settle, {capture:true, once:true})
+  if (!isSelection) slider.addEventListener('input', settle, {once:true})
   resetButton.hidden = false
   resetButton.addEventListener('click', reset)
   box.addEventListener('pointerdown', event => {
@@ -106,7 +111,7 @@ if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: re
       observer.unobserve(entry.target)
     }
   })
-  document.querySelectorAll('main section:not(.hero) > h2, article, .demo, .modes, .delivery')
+  document.querySelectorAll('main section:not(.hero) > h2, article, .demo, .delivery>div')
     .forEach(element => observer.observe(element))
 }
 
@@ -127,5 +132,80 @@ for (const card of document.querySelectorAll('article')) {
     fullImage.src = image.src
     fullImage.alt = image.alt
     preview.showModal()
+  })
+}
+
+// Leave each scene in its finished state. Only replay on deliberate interaction.
+const motion = matchMedia('(prefers-reduced-motion: no-preference)')
+function playCapture(scene, delay = 0) {
+  if (!motion.matches) return
+  const animate = (selector, frames, duration = 1300) => {
+    const layer = scene.querySelector(selector)
+    layer.getAnimations().forEach(animation => animation.cancel())
+    layer.animate(frames, { duration, delay, fill: 'backwards', easing: 'cubic-bezier(.22,.65,.25,1)' })
+  }
+  if (scene.matches('.region')) {
+    animate('.crop', [
+      { transform: 'scale(.08)', opacity: 0 },
+      { transform: 'scale(.35,.3)', opacity: 1, offset: .2 },
+      { transform: 'scale(1.23,1.06)', offset: .7 },
+      { transform: 'scale(1)' }
+    ])
+  } else if (scene.matches('.window')) {
+    animate('.front', [
+      { transform: 'translate(-12%, -9%) scale(.91)', boxShadow: 'none' },
+      { transform: 'translate(2%, 1%) scale(1.04)' },
+      { transform: 'none' }
+    ])
+    animate('.back', [{ transform: 'translateX(13%)' }, { transform: 'none' }])
+  } else if (scene.matches('.display')) {
+    animate('.secondary', [
+      { outline: '3px solid #087aff', filter: 'brightness(1.12)' },
+      { outline: '3px solid transparent', filter: 'brightness(.82)' },
+      { filter: 'none' }
+    ])
+    animate('.primary', [
+      { boxShadow: 'none', filter: 'brightness(.65)' },
+      { boxShadow: 'none', filter: 'brightness(.8)', offset: .35 },
+      { filter: 'brightness(1.3)', transform: 'scale(1.04)', offset: .7 },
+      { filter: 'none', transform: 'none' }
+    ])
+  } else {
+    animate('.paper b', [{ transform: 'translateY(0)' }, { transform: 'translateY(-71%)' }], 2100)
+    animate('.strip', [{ clipPath: 'inset(0 0 72% 0)' }, { clipPath: 'inset(0)' }], 2100)
+  }
+}
+
+const scenes = [...document.querySelectorAll('.mini')]
+const seen = new WeakSet()
+const arrival = 'IntersectionObserver' in window && new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (entry.intersectionRatio < .55) continue
+    const scene = entry.target
+    arrival.unobserve(scene)
+    if (!seen.has(scene)) playCapture(scene, scenes.indexOf(scene) * 240)
+  }
+}, { threshold: .55 })
+for (const scene of scenes) {
+  const replay = scene.parentElement.querySelector('button')
+  const syncMotion = () => {
+    replay.hidden = !motion.matches || !scene.animate
+    if (replay.hidden) scene.getAnimations({subtree:true}).forEach(a => a.cancel())
+  }
+  syncMotion()
+  motion.addEventListener('change', syncMotion)
+  if (!scene.animate) continue
+  if (arrival) arrival.observe(scene)
+  replay.addEventListener('click', () => {
+    seen.add(scene)
+    playCapture(scene)
+  })
+  scene.addEventListener('click', () => {
+    if (!replay.hidden) replay.click()
+  })
+  scene.addEventListener('pointerenter', event => {
+    if (event.pointerType !== 'mouse' || scene.getAnimations({subtree:true}).length) return
+    seen.add(scene)
+    playCapture(scene)
   })
 }
