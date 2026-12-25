@@ -10,13 +10,13 @@ fi
 
 version="${1#v}"
 version="${version#V}"
-changelog="CHANGELOG.md"
 
-if [[ -z "$version" || ! -f "$changelog" ]]; then
+if [[ -z "$version" ]]; then
     exit 1
 fi
 
-notes="$(awk -v ver="$version" '
+extract_notes() {
+    awk -v ver="$2" '
 BEGIN {
     target = "## [" ver "]"
     tlen = length(target)
@@ -55,10 +55,15 @@ END {
         print lines[i]
     }
 }
-' "$changelog")" || exit 1
+' "$1"
+}
 
-if [[ -z "$notes" ]]; then
-    exit 1
+english_version="$version"
+chinese_version="$version"
+if [[ "$version" == Unreleased || "$version" == 未发布 ]]; then
+    english_version=Unreleased
+    chinese_version=未发布
 fi
-
-printf '%s\n' "$notes"
+english="$(extract_notes CHANGELOG.md "$english_version")"
+chinese="$(extract_notes CHANGELOG.zh-CN.md "$chinese_version")"
+printf '## English\n\n%s\n\n## 简体中文\n\n%s\n' "$english" "$chinese"

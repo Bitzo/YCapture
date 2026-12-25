@@ -747,6 +747,9 @@ private struct SettingsView: View {
             }
         }
         SettingsGroup(title: L10n.text("settings.tools.sharing")) {
+            toolRow(image: ToolbarIcon.complete.image, name: L10n.text("editor.done"),
+                    summary: L10n.text("settings.tools.done.help"), shortcut: "↩")
+            SettingsDivider()
             toolRow(image: ToolbarIcon.scrollCapture.image, name: L10n.text("scroll.title"),
                     summary: L10n.text("settings.tools.scroll.help"),
                     shortcut: EditorActionShortcut.scrollCapture.label)

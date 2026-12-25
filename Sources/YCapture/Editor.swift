@@ -98,6 +98,7 @@ final class ScreenshotEditor: NSWindowController {
             guard let self, self.overlay != nil, let slider = self.primarySlider else { return false }
             return slider.adjust(with: event)
         }
+        canvas.onComplete = { [weak self] in self?.copyImage() }
         canvas.onActionShortcut = { [weak self] shortcut in
             switch shortcut {
             case .scrollCapture: self?.beginScrollCapture()

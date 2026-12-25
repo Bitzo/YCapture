@@ -204,6 +204,7 @@
     "settings.title": "YCapture Settings",
     "settings.tools.airDrop.help": "Send screenshots to nearby Apple devices",
     "settings.tools.annotation": "Drawing & Annotation",
+    "settings.tools.done.help": "Press Return when no annotation is selected or being edited",
     "settings.tools.scroll.help": "Scroll vertically or horizontally to stitch the selection into one image",
     "settings.tools.sharing": "Capture & Sharing",
     "settings.tools.shortcuts.help": "Press V or click the active tool to stop drawing · ⌘Z Undo · ⇧⌘Z Redo",

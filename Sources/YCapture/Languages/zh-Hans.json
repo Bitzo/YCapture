@@ -204,6 +204,7 @@
     "settings.title": "YCapture 设置",
     "settings.tools.airDrop.help": "将截图发送给附近的 Apple 设备",
     "settings.tools.annotation": "绘制与标注",
+    "settings.tools.done.help": "未选中或编辑标注时，按回车完成截图",
     "settings.tools.scroll.help": "纵向或横向滚动，将选区内的画面拼接成长图",
     "settings.tools.sharing": "截图与分享",
     "settings.tools.shortcuts.help": "按 V 或再次点击当前工具退出绘制 · ⌘Z 撤销 · ⇧⌘Z 重做",

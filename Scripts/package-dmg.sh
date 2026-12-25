@@ -1,23 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-bump_build=0
-if [[ $# -eq 1 && "${1:-}" == --bump-build ]]; then
-    bump_build=1
-elif [[ $# -ne 0 ]]; then
-    printf 'Usage: %s [--bump-build]\n' "$0" >&2
-    exit 2
-fi
-
 cd "$(dirname "$0")/.."
+source Scripts/build-number.sh
 dist="$PWD/dist"
-counter="$dist/.ycapture-build-number"
-lock="$dist/.ycapture-package.lock"
-mkdir -p "$dist"
-if ! mkdir "$lock" 2>/dev/null; then
-    printf '%s\n' 'Another YCapture package is being generated in this checkout.' >&2
-    exit 1
-fi
+begin_local_build "$@"
 
 staging=""
 cleanup() {
@@ -35,22 +22,6 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     if (( GITHUB_RUN_ATTEMPT > 1 )); then
         build_number="$build_number.$((GITHUB_RUN_ATTEMPT - 1))"
     fi
-else
-    previous=2
-    if [[ -f "$counter" ]]; then previous="$(cat "$counter")"; fi
-    if [[ ! "$previous" =~ ^[1-9][0-9]*$ ]]; then
-        printf 'Invalid YCapture build counter: %s\n' "$counter" >&2
-        exit 1
-    fi
-    # Recover the latest number if the counter was lost after publishing a DMG.
-    for dmg in "$dist"/YCapture-*-build*-*.dmg; do
-        name="${dmg##*/}"
-        if [[ "$name" =~ -build([1-9][0-9]*)- && -f "$dmg" ]]; then
-            number="${BASH_REMATCH[1]}"
-            if (( number > previous )); then previous="$number"; fi
-        fi
-    done
-    build_number="$((previous + bump_build))"
 fi
 
 payload="$staging/payload"
@@ -80,7 +51,6 @@ hdiutil create -format UDZO -volname "YCapture" -srcfolder "$payload" "$staging/
 hdiutil verify "$staging/$filename" >&2
 mv "$staging/$filename" "$output"
 if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
-    printf '%s\n' "$build_number" > "$staging/build-number"
-    mv "$staging/build-number" "$counter"
+    save_local_build
 fi
 printf '%s\n' "$output"

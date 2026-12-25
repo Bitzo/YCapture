@@ -55,11 +55,11 @@ The thumbnail appears in the bottom-right corner for **8 seconds** by default. H
 - **Click** to preview the full image or **drag** it into Finder, a conversation, or a document.
 - **Right-click** to preview, copy, save, share, or close it. Closing the thumbnail keeps the screenshot in history.
 
-In **Settings → History → Floating Thumbnail**, you can change its position and duration or turn it off. The thumbnail also works with history caching paused.
+In **Settings → History → Floating Thumbnail**, you can change its position and duration or turn it off. You can still use the thumbnail when history caching is off.
 
 ### Screenshot History
 
-![Screenshot history at the top of the screen and settings for window or notch access](docs/assets/ycapture-history.png)
+![Screenshot history at the top of the screen and settings for window or notch access](docs/assets/ycapture-history-en.png)
 
 Choose **History** in the menu bar. Recent screenshots appear first. **Click an image to copy it** or drag it out of the window. Right-click or open the **…** menu to preview, copy, save, share, or delete an individual screenshot.
 
@@ -90,11 +90,11 @@ YCapture caches the latest **30 screenshots** on your Mac and removes screenshot
 
 ### Annotation
 
-Draw rounded shapes, curved arrows, text, callouts, numbered dots, highlights, and focus masks. Hide areas with pixelation or Gaussian blur. Existing annotations can be moved, resized, and restyled. YCapture remembers the settings for each tool.
+Draw rounded shapes and curved arrows, add text, callouts, and numbered markers, or draw attention to key details with highlights and focus masks. Hide areas with pixelation or Gaussian blur. Existing annotations can be moved, resized, and restyled. YCapture remembers the settings for each tool.
 
 ### Save, Share, and Pin
 
-Copy screenshots to the clipboard, save them as PNG, send them via AirDrop, or pin them above your desktop. Pinned screenshots can be moved, resized, and annotated again.
+Copy screenshots to the clipboard, save them as PNG, send them via AirDrop, or pin them above other windows. Pinned screenshots can be moved, resized, and annotated again.
 
 ## Keyboard Shortcuts
 
@@ -105,6 +105,7 @@ Copy screenshots to the clipboard, save them as PNG, send them via AirDrop, or p
 | `F` | Capture the current display while selecting, or choose Focus while annotating |
 | `S` | Start scrolling capture after selecting a region |
 | `D` | Open AirDrop while annotating |
+| `Return` / `Enter` | Copy the screenshot and close the editor when no annotation is selected or being edited |
 | `V` | Exit the active drawing tool. You can also click the tool again |
 | `⌘Z` / `⇧⌘Z` | Undo / redo |
 | `Esc` | Cancel the selection or close the editor |
@@ -148,9 +149,9 @@ Include your macOS version, YCapture version and build number, and steps to repr
 You need macOS 14 or later and the Xcode Command Line Tools with Swift 5.9 or later. Run these commands from the repository root.
 
 ```bash
-./Scripts/build-app.sh                # Build dist/YCapture.app
-./Scripts/package-dmg.sh              # Rebuild and package using the current build number
-./Scripts/package-dmg.sh --bump-build  # Increment the local build number and package
+./Scripts/build-app.sh                    # Increment the build number and build dist/YCapture.app
+./Scripts/package-dmg.sh                  # Increment once, build and package
+./Scripts/package-dmg.sh --no-bump-build  # Keep the current number. Also supported by build-app.sh
 ```
 
 Local packages are named `YCapture-<version>-build<build>-<arch>.dmg`. Keep `dist/.ycapture-build-number` to preserve the build counter when clearing old packages. Set `YCAPTURE_ARCH` to `arm64` or `x86_64` to override the default architecture of your Mac. Use `SIGN_IDENTITY` and `SIGN_KEYCHAIN` for an identity already imported into a keychain.
@@ -168,9 +169,9 @@ Local packages are named `YCapture-<version>-build<build>-<arch>.dmg`. Keep `dis
   ```
 
 - For scrolling changes, run [`./Scripts/test-scroll.sh`](Scripts/test-scroll.sh). After packaging, check that the DMG mounts, that the app signature is valid, and that the version and build in `Info.plist` are correct.
-- Record user-facing changes under **未发布** in the [changelog](CHANGELOG.md). When releasing, add the version and date and update the version in [build-app.sh](Scripts/build-app.sh) and [AppPreferences.swift](Sources/YCapture/AppPreferences.swift).
+- Record user-facing changes under **Unreleased** in the [English changelog](CHANGELOG.md) and **未发布** in the [Chinese changelog](CHANGELOG.zh-CN.md). When releasing, add the version and date and update the version in [build-app.sh](Scripts/build-app.sh) and [AppPreferences.swift](Sources/YCapture/AppPreferences.swift).
 - Push the matching `v<version>` tag to let [GitHub Actions](.github/workflows/package-macos.yml) generate build numbers, package both architectures, and create a draft release. Review the installers and release notes before publishing the draft.
-- When replacing only the installers for the same release version, use `./Scripts/package-dmg.sh --bump-build` and record the higher build number and source commit in the release notes. Existing users can install the replacement manually.
+- When replacing only the installers for the same release version, use `./Scripts/package-dmg.sh` and record the higher build number and source commit in the release notes. Existing users can install the replacement manually.
 - The README icon comes from the [app icon script](Scripts/draw-app-icon.swift). Refresh the 256-pixel PNG when the app icon changes.
 
 </details>

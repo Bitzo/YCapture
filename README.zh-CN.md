@@ -14,7 +14,7 @@
     <a href="https://capture.alieliefun.com/zh/">官网</a> ·
     <a href="https://github.com/Bitzo/YCapture/releases/latest"><strong>下载</strong></a> ·
     <a href="#快速开始">快速开始</a> ·
-    <a href="CHANGELOG.md">更新日志</a> ·
+    <a href="CHANGELOG.zh-CN.md">更新日志</a> ·
     <a href="https://github.com/Bitzo/YCapture/issues">问题反馈</a>
   </p>
 </div>
@@ -31,7 +31,7 @@
 1. 在 [GitHub Releases](https://github.com/Bitzo/YCapture/releases) 的 Assets 下按你的 Mac 架构下载对应的 `.dmg` 安装包（Apple 芯片选 `arm64`，Intel 芯片选 `x86_64`）。
 2. 打开 DMG，将 `YCapture.app` 拖入「应用程序」，再从「应用程序」打开。启动后可在屏幕顶部的菜单栏找到 YCapture 图标。
 3. 首次使用时，在 YCapture「设置 → 通用 → 权限」查看并[开启屏幕录制权限](#屏幕录制权限)。
-4. 按 `⌥⇧⌘2` 或选择菜单栏 →「截图」。拖动框选区域，或悬停高亮后单击窗口。标注完成后，点击「完成」将截图复制到剪贴板。
+4. 按 `⌥⇧⌘2` 或选择菜单栏 →「截图」。拖动鼠标框选区域，或将指针移到窗口上，待窗口高亮后单击。标注完成后，点击「完成」将截图复制到剪贴板。
 
 如果 macOS 阻止打开，从项目发布页下载安装包并确认来源后，可在「系统设置 → 隐私与安全性」中点击「仍要打开」。[Apple 打开 App 的说明](https://support.apple.com/zh-cn/102445)
 
@@ -70,7 +70,7 @@
 
 #### 缓存与自动清理
 
-默认在本机缓存最近 **30 张**截图，自动清理已满 **7 天**的截图。超过数量上限时，最早的截图会先被删除。需要长期保留的图片，请单独保存为 PNG。
+默认在本机缓存最近 **30 张**截图，自动清理已缓存 **7 天**的截图。超过数量上限时，最早的截图会先被删除。需要长期保留的图片，请单独保存为 PNG。
 
 - 在「设置 → 历史记录 → 本地缓存」可直接输入缓存数量。打开「自动清理 → 设置…」可按小时或天调整保留时长，保存前会显示将清理的张数。
 - 关闭「自动清理」后仍受数量上限限制。关闭「缓存截图」会停止新增并收起下方设置，已有缓存仍按原规则清理。
@@ -90,7 +90,7 @@
 
 ### 标注
 
-支持圆角形状、曲线箭头、文字、带引线的备注、自动编号、马赛克和聚焦遮罩。马赛克提供像素块与高斯模糊两种模式。已有标注可移动、缩放和修改样式，各工具会单独记忆设置。
+支持圆角形状、曲线箭头、文字、带引线的备注、自动编号、马赛克和聚焦遮罩。马赛克提供像素块与高斯模糊两种模式。已有标注可移动、缩放和修改样式，每种工具都会记住上次使用的设置。
 
 ### 输出与桌面钉图
 
@@ -105,6 +105,7 @@
 | `F` | 选区阶段截取鼠标所在的屏幕，标注阶段切换到聚焦工具 |
 | `S` | 框选后开始滚动截图 |
 | `D` | 标注时打开隔空投送 |
+| `Return` / `Enter` | 未选中或编辑标注时，复制截图并关闭编辑器 |
 | `V` | 退出当前绘制工具，也可再次点击当前工具 |
 | `⌘Z` / `⇧⌘Z` | 撤销 / 重做 |
 | `Esc` | 取消选区或关闭编辑器 |
@@ -148,9 +149,9 @@
 需要 macOS 14 或更高版本，以及提供 Swift 5.9 或更新版本的 Xcode Command Line Tools。在仓库根目录执行以下命令。
 
 ```bash
-./Scripts/build-app.sh                # 构建 dist/YCapture.app
-./Scripts/package-dmg.sh              # 沿用当前构建号，重新构建并打包
-./Scripts/package-dmg.sh --bump-build # 递增本地构建号并打包
+./Scripts/build-app.sh                    # 构建号加一，生成 dist/YCapture.app
+./Scripts/package-dmg.sh                  # 构建号加一，构建并打包
+./Scripts/package-dmg.sh --no-bump-build  # 沿用当前构建号打包，build-app.sh 也支持此参数
 ```
 
 本地 DMG 文件名形如 `YCapture-<版本>-build<构建号>-<架构>.dmg`。清理旧安装包时，保留 `dist/.ycapture-build-number` 可继续编号。可通过 `YCAPTURE_ARCH=arm64` 或 `YCAPTURE_ARCH=x86_64` 指定目标架构（默认使用当前机器架构），通过 `SIGN_IDENTITY` 与 `SIGN_KEYCHAIN` 指定已导入钥匙串的签名身份。
@@ -168,9 +169,9 @@
   ```
 
 - 改动滚动截图时，运行 [`./Scripts/test-scroll.sh`](Scripts/test-scroll.sh)，验证纵向、横向及回滚重叠拼接。打包后检查 DMG 能否挂载、应用签名以及 `Info.plist` 中的版本与构建号。
-- 日常改动写入 [更新日志](CHANGELOG.md) 的「未发布」段落。发布时填写版本和日期，并更新 [构建脚本](Scripts/build-app.sh) 中的 `CFBundleShortVersionString` 和 [AppPreferences.swift](Sources/YCapture/AppPreferences.swift) 中的备用版本号。
+- 日常改动同步写入[中文更新日志](CHANGELOG.zh-CN.md)的「未发布」和[英文更新日志](CHANGELOG.md)的「Unreleased」段落。发布时填写版本和日期，并更新 [构建脚本](Scripts/build-app.sh) 中的 `CFBundleShortVersionString` 和 [AppPreferences.swift](Sources/YCapture/AppPreferences.swift) 中的备用版本号。
 - 推送与正式版本一致的 `v<版本>` 标签后，[GitHub Actions](.github/workflows/package-macos.yml) 会根据工作流运行编号和重试次数生成构建号，分别打包 `arm64` 和 `x86_64` 安装包并创建 Release 草稿。核对安装包和更新日志后，在 GitHub 发布草稿。
-- 仅替换同一版本的 GitHub Release 安装包时，用 `./Scripts/package-dmg.sh --bump-build` 生成更高构建号的签名包，并在 Release 说明中记录构建号和对应源码提交。已安装该版本的用户可手动下载覆盖。
+- 仅替换同一版本的 GitHub Release 安装包时，用 `./Scripts/package-dmg.sh` 生成更高构建号的签名包，并在 Release 说明中记录构建号和对应源码提交。已安装该版本的用户可手动下载覆盖。
 - README 图标取自 [应用图标生成脚本](Scripts/draw-app-icon.swift) 输出的 256 像素 PNG。应用图标更新时可同步替换。
 
 </details>

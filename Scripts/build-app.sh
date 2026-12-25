@@ -3,9 +3,11 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 app="${YCAPTURE_APP_PATH:-$PWD/dist/YCapture.app}"
-build_number="${YCAPTURE_BUILD_NUMBER:-2}"
-if [[ -z "${YCAPTURE_BUILD_NUMBER:-}" && -f dist/.ycapture-build-number ]]; then
-    build_number="$(cat dist/.ycapture-build-number)"
+source Scripts/build-number.sh
+if [[ -n "${YCAPTURE_BUILD_NUMBER:-}" ]]; then
+    build_number="$YCAPTURE_BUILD_NUMBER"
+else
+    begin_local_build "$@"
 fi
 if [[ ! "$build_number" =~ ^[1-9][0-9]*(\.[0-9]+)?$ ]]; then
     printf 'Invalid YCapture build number: %s\n' "$build_number" >&2
@@ -21,7 +23,11 @@ case "$arch" in
 esac
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/ycapture-build.XXXXXX")"
-trap 'rm -rf "$work"' EXIT
+cleanup() {
+    rm -rf "$work"
+    if [[ -z "${YCAPTURE_BUILD_NUMBER:-}" ]]; then rmdir "$lock"; fi
+}
+trap cleanup EXIT
 module_cache="$PWD/.build/manifest-modules-$arch"
 mkdir -p .build/manifest-modules "$module_cache" "$app/Contents/MacOS" "$app/Contents/Resources"
 languages="Sources/YCapture/Languages"
@@ -83,7 +89,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIconFile</key><string>YCapture</string>
   <key>CFBundleExecutable</key><string>YCapture</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.8</string>
+  <key>CFBundleShortVersionString</key><string>0.9</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
 </dict>
@@ -103,4 +109,5 @@ if [[ -n "${SIGN_KEYCHAIN:-}" ]]; then
     sign_args+=(--keychain "$SIGN_KEYCHAIN")
 fi
 codesign "${sign_args[@]}" "$app"
+if [[ -z "${YCAPTURE_BUILD_NUMBER:-}" ]]; then save_local_build; fi
 printf '%s\n' "$app"

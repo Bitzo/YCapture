@@ -83,6 +83,10 @@ enum L10n {
         return saved
     }
 
+    static var locale: Locale {
+        Locale(identifier: selection ?? systemLanguage)
+    }
+
     static func select(_ code: String?) {
         if let code, catalog.languages[code] != nil {
             UserDefaults.standard.set(code, forKey: preferenceKey)

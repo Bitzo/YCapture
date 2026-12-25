@@ -1,109 +1,128 @@
-# 更新日志
+# Changelog
 
-日常开发迭代记录在 `## [未发布]` 下。推送 `v*` 标签后，GitHub Actions 会提取对应版本的条目作为 GitHub Release 草稿的更新日志。
+[简体中文](CHANGELOG.zh-CN.md)
 
-## [未发布]
+## [Unreleased]
+
+## [0.9] - 2026-12-25
+
+### Added
+
+- Press Return to copy the screenshot and close the editor when no annotation is selected or being edited, even with a drawing tool active.
+
+### Fixed
+
+- Dates and times in Screenshot History now follow the app’s language.
+- When editing text, clicking a blank area ends editing. Click again to start a new text annotation.
+
+### Build
+
+- Local app and DMG builds now increment the build number by default. Pass `--no-bump-build` to keep the current number.
 
 ## [0.8] - 2026-12-21
 
-### 修复
+### Fixed
 
-- 修复截取部分弹窗时，预览和导出图片中出现缩小的父窗口及大面积空白的问题。
+- Capturing certain dialogs no longer produces a small image of the parent window surrounded by blank space in previews and exports.
 
 ## [0.7] - 2026-12-18
 
-### 新增
+### Added
 
-- 支持简体中文和英文界面，可在设置中即时切换。默认跟随系统，匹配不到时使用英文。构建时自动收录新增语言字典。
-- 窗口截图支持开启或关闭透明阴影，可调整浓度、模糊半径和向下偏移，并实时预览。数值可拖动滑块或直接输入。
+- Switch instantly between Simplified Chinese and English in Settings. YCapture follows your system language by default and falls back to English. Builds automatically include new language dictionaries.
+- Window captures now support optional shadows. Adjust opacity, blur radius, and vertical offset with sliders or numeric input and preview changes live.
 
-### 优化
+### Improved
 
-- 设置面板新增「截图」和「快捷键」页，将窗口阴影与保存选项放在一起，并把历史入口与本地缓存分开。
+- Settings now has separate Capture and Shortcuts tabs. Window shadows and save options are grouped together, and history access is separate from local caching.
 
 ## [0.6] - 2026-12-14
 
-### 新增
+### Added
 
-- 截图后显示浮动缩略图，单击预览原图，可直接拖出图片或右键复制、保存、分享。显示位置和停留时间可自定义。
-- 新增本地截图历史，支持通过菜单栏、自定义全局快捷键或屏幕刘海打开，方便复制、预览、拖出和管理之前的截图。
-- 刘海面板支持悬停或单击展开，可框选或单击截取展开的面板。
-- 默认缓存最近 30 张截图并保留 7 天。可调整缓存数量、按小时或天设置自动清理，也可单独关闭缓存或浮动缩略图。
+- A floating thumbnail appears after capture. Click to preview, drag it into another app, or right-click to copy, save, or share. Choose where it appears and how long it stays visible.
+- Open local screenshot history from the menu bar, a custom global shortcut, or the display notch to copy, preview, drag, and manage previous captures.
+- Hover over or click the notch to expand the history panel. Capture the panel itself by selecting the area or clicking it.
+- History keeps up to 30 screenshots for seven days by default. Adjust the limit and retention period in hours or days, or turn off caching and floating thumbnails independently.
 
 ## [0.5] - 2026-12-10
 
-- 标注参数支持双指向上增大、向下减小，高斯模糊强度调整为 4–30。
-- 截图前的横纵辅助线移除短刻度，保留半透明线条。
-- 通用设置可隐藏菜单栏图标、关闭保存位置询问，并查看和申请屏幕录制权限。
-- 标注时可按 `S` 开始滚动截图，按 `D` 打开隔空投送。
-- 修复发起截图后 YCapture 设置窗口从画面中消失的问题。
-- 整理设置页布局和工具说明，将文件名预览、模板和日期时间元素分区展示。
-- 调整设置页深浅模式的分组配色，开启状态的开关显示为蓝色，已授权状态显示为绿色。
-- 修复截图权限请求无反馈的问题。系统未授予权限时，可从请求按钮直接进入系统设置。
+- Swipe up or down with two fingers to increase or decrease annotation settings. Gaussian blur now ranges from 4 to 30.
+- Removed tick marks from the translucent horizontal and vertical capture guides.
+- General settings now let you hide the menu bar icon, skip the save location prompt, and check or request Screen Recording access.
+- Press `S` while annotating to start scrolling capture or `D` to open AirDrop.
+- Fixed an issue that caused the YCapture Settings window to disappear when starting a capture.
+- Reorganized tool descriptions and separated the filename preview, template, and date and time fields in Settings.
+- Updated group colors in light and dark modes. Enabled switches appear blue and granted permissions appear green.
+- Fixed a permission request that could appear unresponsive. If access is denied, the request button now opens System Settings.
 
 ## [0.4] - 2026-12-08
 
-### 新增
+### Added
 
-- 截图时悬停自动高亮窗口，单击即可截取整个窗口并在原位标注。
-- 截图指针带有半透明的横纵刻度线，方便对齐截图边缘。
-- 矩形和圆形增加默认、实心、带边框三种样式，支持分别调整填充色、边框色和粗细。
-- 新增 Intel Mac（`x86_64`）支持，发布页面同时提供 `arm64`（Apple 芯片）和 `x86_64`（Intel 芯片）两个 `.dmg` 安装包。
+- Hover to highlight a window, then click to capture and annotate it in place.
+- Translucent horizontal and vertical guides with tick marks help align capture edges.
+- Rectangles and ellipses now offer default, solid, and bordered styles with separate controls for fill color, border color, and thickness.
+- Added Intel Mac support. Releases now include separate `.dmg` installers for Apple silicon (`arm64`) and Intel (`x86_64`).
 
-### 修复
+### Fixed
 
-- 使用矩形或圆形工具时，可以从已有同类图形的内部直接起笔绘制新图形。
-- 保存截图时暂时隐藏标注覆盖层，避免保存对话框被挡住。取消保存会回到标注界面。
+- You can start drawing a rectangle or ellipse inside an existing shape of the same type.
+- The annotation overlay hides while the save dialog is open and returns if you cancel.
 
 ## [0.3] - 2026-12-07
 
-### 构建号 12
+### Build 12
 
-- 钉图加深阴影，并加入 1px 浅色半透明边框。
-- 色板贴着所点的颜色按钮展开，底部空间不足时移到按钮上方。
-- 点击空白处只结束标注编辑或取消标注选中，保留当前绘制工具。备注工具栏移除了右侧的放置提示。
-- 备注和文字标注的编辑框与成图使用相同的排版宽度，修复缩放或中英文混排时编辑框提前换行的问题。
-- 本地测试打包默认保留当前构建号，发布到 GitHub 时递增构建号。
+- Pinned screenshots gained a deeper shadow and a translucent 1 px light border.
+- The color palette opens next to the selected color button and moves above it when space is limited.
+- Clicking a blank area ends editing or deselects the annotation while keeping the current tool active. Removed the placement hint from the callout toolbar.
+- Text and callout editors now use the same layout width as the rendered image, preventing early line breaks at different zoom levels or with mixed Chinese and English text.
+- Local test packages kept the current build number by default, while GitHub releases incremented it.
 
-### 新增
+### Added
 
-- 支持纵向、横向滚动截图，选区旁实时预览，确认后将拼接的 PNG 复制到剪贴板。
-- 矩形可调整圆角。原「直线」工具更名为「线条」，线条和箭头都可切换曲线，并拖动中间的控制点调整弧度。
-- 备注标记新增「计数器」样式，按同一张截图中的备注顺序编号，删除后自动补号。
+- Capture vertically or horizontally scrolling content with a live preview beside the selection. Confirm to copy the stitched PNG to the clipboard.
+- Adjust rectangle corner radii. The Straight Line tool is now called Line. Drag the middle control point to curve lines and arrows.
+- The Counter style numbers callout markers in order within each screenshot and renumbers them after deletion.
 
-### 优化
+### Improved
 
-- 拖动备注文字框和标记点可分别调整位置。悬停标记点时显示手掌光标。
-- 主工具栏只在滚动截图与撤销之间保留分隔线。设置「工具」页补充滚动截图与隔空投送，菜单和设置「关于」页同时显示版本与构建号。
-- 本地 DMG 文件名包含构建号。GitHub Actions 使用工作流运行编号和重试次数区分构建。
+- Drag callout text and markers independently. A hand cursor appears over markers.
+- The main toolbar now has a single divider between scrolling capture and Undo. The Tools tab lists scrolling capture and AirDrop. Both About views show the version and build number.
+- Local DMG filenames include the build number. GitHub Actions distinguishes builds by workflow run number and attempt.
 
-### 修复
+### Fixed
 
-- 点击输入框外可提交备注文字，避免误放新的标记点。
-- 滚动截图采样排除选框、工具栏和预览窗口，避免界面元素被拼进长图。
+- Clicking outside a callout text field commits the text without placing another marker.
+- Scrolling captures exclude the selection frame, toolbar, and preview window from the stitched image.
 
 ## [0.2] - 2026-12-07
 
-### 新增
-- 截图框选与调整选区时，在选框左上角实时显示当前选区尺寸与宽高比例
-- 标注工具栏新增「隔空投送」按钮（位于保存与钉图之间），支持直接将当前截图通过 AirDrop 分享
-- 设置「通用」页面新增「自动下载更新」开关（默认开启，每小时自动检测并下载新版安装包）
-- 菜单栏新增「检查更新…」选项，支持手动触发版本检测
-- 发现新版本时弹出更新提示窗口，展示完整更新日志、下载进度并支持一键打开 `.dmg` 安装
+### Added
 
-### 优化
-- 支持本地与 GitHub Actions 使用统一证书签名
-- 优化设置窗口与更新窗口弹出位置，打开时默认居中显示在当前屏幕
-- 移除 `main` 分支推送时的重复打包触发，仅保留标签发布与手动触发工作流
+- See the selection dimensions and aspect ratio in the upper-left corner as you select or resize an area.
+- Share the current screenshot via AirDrop using the toolbar button between Save and Pin.
+- General settings now include automatic update downloads, enabled by default with hourly checks.
+- Check for updates manually from the menu bar.
+- The update window shows full release notes and download progress and lets you open the downloaded `.dmg` with one click.
 
-### 修复
-- 修复备注工具等场景下切换文字背景与标记点颜色时被重置为白色的问题，改为独立色板弹窗与自定义取色面板
+### Improved
+
+- Local and GitHub Actions builds can use the same signing certificate.
+- Settings and update windows open centered on the current display.
+- Removed duplicate builds on pushes to `main`. Packaging runs on release tags or manual workflow triggers.
+
+### Fixed
+
+- Separate palettes and a custom color picker prevent text backgrounds and marker colors from resetting to white when switching colors in callouts and other tools.
 
 ## [0.1] - 2026-12-07
 
-### 新增
-- 支持区域截图（`⌥⇧⌘2`）与整屏快速选区（`F`），支持选区移动与边缘二次调整
-- 内置 11 种标注工具：矩形、圆形、直线、箭头、画笔、荧光笔、文本、计数点、备注、马赛克与聚焦
-- 支持复制到剪贴板、保存 PNG 与桌面置顶钉图（支持缩放、透明度调节及再次标注）
-- 设置窗口提供「通用」「工具」「关于」面板，支持自定义快捷键、保存目录与文件名模板
-- 菜单栏与关于页新增「支持与反馈」及 GitHub Releases 跳转入口
+### Added
+
+- Capture a region with `⌥⇧⌘2` or select the full screen with `F`. Move the selection or adjust its edges.
+- Annotate with 11 tools including rectangles, ellipses, straight lines, arrows, pens, highlighters, text, numbered markers, callouts, mosaic, and focus.
+- Copy to the clipboard, save as PNG, or pin screenshots above other windows. Pinned screenshots support zoom, opacity adjustments, and further annotation.
+- Customize shortcuts, save folders, and filename templates in Settings, with General, Tools, and About tabs.
+- Open Support and Feedback or GitHub Releases from the menu bar and About view.

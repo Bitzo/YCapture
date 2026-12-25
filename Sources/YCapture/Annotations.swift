@@ -77,6 +77,7 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
     var onHistoryChange: (() -> Void)?
     var onSelectionChange: (() -> Void)?
     var onScrollAdjustment: ((NSEvent) -> Bool)?
+    var onComplete: (() -> Void)?
     var onActionShortcut: ((EditorActionShortcut) -> Void)?
     private var annotations: [Annotation] = []
     private var undoStack: [[Annotation]] = []
@@ -338,6 +339,7 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
             _ = dismissOnBackgroundClick()
             return
         }
+        let wasEditingText = isEditingText
         commitText()
         window?.makeFirstResponder(self)
         clearHover()
@@ -375,6 +377,8 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
             select(nil)
             if !forceDrawing, tool?.supportsShapeMode != true { return }
         }
+        // A background click that ends editing must not start another label.
+        if wasEditingText && !forceDrawing { return }
         guard let tool, let style else { return }
         var annotation = Annotation(tool: tool, style: style, points: [point])
         switch tool {
@@ -491,6 +495,14 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
             deleteSelection()
         case 36 where selectedTool?.usesText == true, 76 where selectedTool?.usesText == true:
             editSelectionText()
+        case 36, 76:
+            guard selectedIndex == nil, !isEditingText, !isPlacingCallout,
+                  draft == nil, drag == nil,
+                  event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else {
+                super.keyDown(with: event)
+                return
+            }
+            if !event.isARepeat { onComplete?() }
         case 53 where isPlacingCallout:
             cancelCalloutPlacement()
         case 53 where selectedIndex != nil:

@@ -361,7 +361,7 @@ private struct HistoryCard: View {
             .onDrag { NSItemProvider(contentsOf: entry.id) ?? NSItemProvider() }
             .help(L10n.text("history.card.help"))
             HStack {
-                Text(state.copied ? L10n.text("history.copied") : entry.date.formatted(.dateTime.month().day().hour().minute().second()))
+                Text(state.copied ? L10n.text("history.copied") : entry.date.formatted(.dateTime.month().day().hour().minute().second().locale(L10n.locale)))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
                 Menu { actions } label: { Image(systemName: "ellipsis.circle") }
