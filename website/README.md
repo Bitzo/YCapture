@@ -1,7 +1,7 @@
 # YCapture 官网
 
 Cloudflare Workers Static Assets 只发布 `public/`。仅根路径按浏览器首选语言或用户手动选择跳转。中英文固定地址分别是
-`https://capture.alieliefun.com/zh/` 和 `https://capture.alieliefun.com/en/`。
+`https://ycapture.alieliefun.com/zh/` 和 `https://ycapture.alieliefun.com/en/`。
 安装包仍托管在 GitHub Releases。
 
 ## 本地开发
@@ -26,7 +26,7 @@ CSS、JavaScript、404 页面和 WebP 素材直接维护在 `public/`。提交�
 
 ## Cloudflare Workers Builds
 
-1. 在 Cloudflare 账号中确认 `alieliefun.com` 区域已激活，检查 `capture` 子域名是否已有业务或冲突的 DNS 记录。
+1. 在 Cloudflare 账号中确认 `alieliefun.com` 区域已激活，检查 `ycapture` 子域名是否已有业务或冲突的 DNS 记录。
 2. 创建 Worker 并连接 GitHub 仓库。名称使用 `ycapture-website`，生产分支 `main`，根目录 `website`。
 3. 构建命令填 `npm run build`，部署命令填 `npm run deploy`。使用平台自动安装依赖，保留仓库中的锁文件。若设置构建监视路径，包含仓库根目录下的 `website/**` 和 `docs/assets/**`。
 4. 首次生产部署会通过 Custom Domain 绑定域名并由 Cloudflare 管理 DNS 和证书。配置关闭 workers.dev 和版本预览地址。上线后检查首页、/en/、/robots.txt、/sitemap.xml 及不存在路径的 404 状态。

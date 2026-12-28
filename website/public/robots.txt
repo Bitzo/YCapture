@@ -1,3 +1,3 @@
 User-agent: *
 Allow: /
-Sitemap: https://capture.alieliefun.com/sitemap.xml
+Sitemap: https://ycapture.alieliefun.com/sitemap.xml

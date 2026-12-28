@@ -12,7 +12,7 @@ root = project / 'public'
 for asset in ('annotation.jpg', 'scroll.jpg', 'history.png', 'history-en.png', 'icon.png', 'preview.png'):
     source = project.parent / 'docs' / 'assets' / ('ycapture-' + asset)
     shutil.copyfile(source, root / 'assets' / source.name)
-base = (sys.argv[1] if len(sys.argv) > 1 else 'https://capture.alieliefun.com').rstrip('/') + '/'
+base = (sys.argv[1] if len(sys.argv) > 1 else 'https://ycapture.alieliefun.com').rstrip('/') + '/'
 repo = 'https://github.com/Bitzo/YCapture'
 download = repo + '/releases/latest'
 
