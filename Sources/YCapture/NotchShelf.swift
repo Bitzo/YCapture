@@ -82,7 +82,7 @@ final class NotchShelf: NSView {
         trigger = ShelfPanel(contentRect: gap, styleMask: [.borderless, .nonactivatingPanel],
                           backing: .buffered, defer: false)
         super.init(frame: CGRect(origin: .zero, size: gap.size))
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.activeAlways, .mouseEnteredAndExited],
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.activeAlways, .mouseEnteredAndExited, .cursorUpdate],
                                       owner: self, userInfo: nil))
         trigger.contentView = self
         trigger.backgroundColor = NSColor.black.withAlphaComponent(0.01)
@@ -101,6 +101,7 @@ final class NotchShelf: NSView {
         panel.orderFrontRegardless()
     }
 
+    override func cursorUpdate(with event: NSEvent) { NSCursor.pointingHand.set() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
         if expanded == nil { expand() } else { collapse() }

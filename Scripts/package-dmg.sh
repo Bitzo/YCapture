@@ -17,8 +17,8 @@ trap 'exit 143' TERM
 staging="$(mktemp -d "$dist/.ycapture-dmg.XXXXXX")"
 
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-    # Run 6 preceded the manual v0.3 build 12 update. Keep subsequent CI builds above it.
-    build_number="$((GITHUB_RUN_NUMBER + 6))"
+    # Run 16 starts v1.0 at build 24, after local testing on build 23.
+    build_number="$((GITHUB_RUN_NUMBER + 8))"
     if (( GITHUB_RUN_ATTEMPT > 1 )); then
         build_number="$build_number.$((GITHUB_RUN_ATTEMPT - 1))"
     fi

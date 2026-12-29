@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+## [1.0] - 2026-12-29
+
+### Added
+
+- Open the official website from Settings → About.
+
+### Improved
+
+- Hover over a small pinned screenshot to see its controls outside the image. The toolbar moves to fit the available screen space.
+- Cursor shapes now indicate when you can click a control, move an annotation, or resize it in a particular direction.
+
+### Fixed
+
+- After switching drawing tools, you can draw inside outlined rectangles and ellipses without selecting the surrounding shape.
+
 ## [0.9] - 2026-12-25
 
 ### Added

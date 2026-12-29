@@ -220,7 +220,9 @@ final class SelectionView: NSView {
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
 
     override func mouseMoved(with event: NSEvent) {
-        updatePointer(convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        updatePointer(point)
+        selectionCursor(at: point).set()
     }
 
     override func mouseExited(with event: NSEvent) { updatePointer(nil) }
@@ -300,6 +302,20 @@ final class SelectionView: NSView {
         guides.stroke()
     }
 
+    private func corner(at point: CGPoint) -> CGPoint? {
+        selection.isEmpty ? nil : corners.first { hypot($0.x - point.x, $0.y - point.y) <= 8 }
+    }
+
+    private func selectionCursor(at point: CGPoint) -> NSCursor {
+        if let corner = corner(at: point) {
+            // The selection view is flipped.
+            return .resizeDirection(dx: corner.x == selection.minX ? -1 : 1,
+                                    dy: corner.y == selection.minY ? 1 : -1)
+        }
+        if selection.contains(point) { return start == nil ? .openHand : .closedHand }
+        return .crosshair
+    }
+
     private var corners: [CGPoint] {
         [CGPoint(x: selection.minX, y: selection.minY), CGPoint(x: selection.maxX, y: selection.minY),
          CGPoint(x: selection.minX, y: selection.maxY), CGPoint(x: selection.maxX, y: selection.maxY)]
@@ -311,9 +327,10 @@ final class SelectionView: NSView {
         didDrag = false
         updatePointer(point)
         previous = selection
-        handle = selection.isEmpty ? nil : corners.first { hypot($0.x - point.x, $0.y - point.y) <= 8 }
+        handle = corner(at: point)
         moving = handle == nil && selection.contains(point)
         start = point
+        selectionCursor(at: point).set()
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -347,6 +364,7 @@ final class SelectionView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         updateDrag(to: point)
         start = nil
+        selectionCursor(at: point).set()
         if didDrag {
             if !confirm() {
                 selection = previous

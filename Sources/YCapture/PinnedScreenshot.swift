@@ -37,6 +37,7 @@ final class PinnedScreenshot: NSPanel {
         level = .floating
         isOpaque = false
         backgroundColor = .clear
+        acceptsMouseMovedEvents = true
         hasShadow = false
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = false
@@ -54,6 +55,17 @@ final class PinnedScreenshot: NSPanel {
 
     func setImageFrame(_ rect: CGRect) {
         setFrame(rect.insetBy(dx: -Self.shadowInset, dy: -Self.shadowInset), display: true)
+        pinView.positionToolbar()
+    }
+
+    override func orderOut(_ sender: Any?) {
+        pinView.dismissControls()
+        super.orderOut(sender)
+    }
+
+    override func close() {
+        pinView.dismissControls()
+        super.close()
     }
 
     func setCaptureInProgress(_ capture: Bool) {
@@ -119,6 +131,9 @@ private final class PinnedImageView: NSView {
     private var drag: Drag?
     private var pinch: (frame: CGRect, anchor: CGPoint)?
     private var hovered = false
+    private var toolbar: NSPanel?
+    private var pendingHide: DispatchWorkItem?
+    private var needsExternalControls: Bool { bounds.width < 44 || bounds.height < 44 }
     private var opacity: CGFloat = 1
     private var scrollRemainder: CGFloat = 0
     private let editBadge = NSView()
@@ -168,6 +183,11 @@ private final class PinnedImageView: NSView {
 
     override func layout() {
         super.layout()
+        if hovered && !isCapturing && needsExternalControls, let pin = window as? PinnedScreenshot {
+            showToolbar(for: pin)
+            return
+        }
+        hideToolbar()
         let top = max(0, bounds.height - 36)
         let opacityWidth = max(32, min(52, bounds.width - 76))
         closeBadge.frame = CGRect(x: 8, y: top, width: 28, height: 28)
@@ -175,10 +195,81 @@ private final class PinnedImageView: NSView {
         readout.frame = opacityBadge.bounds
         editBadge.frame = CGRect(x: max(0, bounds.width - 36), y: 8, width: 28, height: 28)
 
-        let show = hovered && !isCapturing && bounds.width >= 44 && bounds.height >= 44
+        let show = hovered && !isCapturing
         closeBadge.isHidden = !show
         opacityBadge.isHidden = !show || bounds.width < 108
         editBadge.isHidden = !show || editBadge.frame.intersects(closeBadge.frame)
+    }
+
+    private func showToolbar(for pin: PinnedScreenshot) {
+        guard toolbar == nil else {
+            positionToolbar()
+            return
+        }
+        let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 108, height: 32),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.acceptsMouseMovedEvents = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.level = pin.level
+        panel.isReleasedWhenClosed = false
+        let surface = PinToolbarSurface(frame: CGRect(origin: .zero, size: panel.frame.size))
+        surface.pin = self
+        panel.contentView = surface
+        // Include the transparent 4 pt gap in the hover area.
+        surface.addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect,
+            .mouseEnteredAndExited], owner: self, userInfo: nil))
+        let bar = NSView(frame: CGRect(x: 0, y: 0, width: 108, height: 28))
+        bar.wantsLayer = true
+        bar.layer?.cornerRadius = 9
+        bar.layer?.backgroundColor = NSColor(srgbRed: 0.1, green: 0.13, blue: 0.17, alpha: 0.78).cgColor
+        surface.addSubview(bar)
+        for badge in [closeBadge, opacityBadge, editBadge] { badge.isHidden = true }
+        bar.addSubview(close)
+        bar.addSubview(readout)
+        bar.addSubview(edit)
+        readout.frame = CGRect(x: 28, y: 0, width: 52, height: 28)
+        edit.setFrameOrigin(CGPoint(x: 80, y: 0))
+        toolbar = panel
+        positionToolbar()
+        pin.addChildWindow(panel, ordered: .above)
+    }
+
+    func positionToolbar() {
+        guard let panel = toolbar, let pin = window as? PinnedScreenshot,
+              let screen = pin.screen ?? NSScreen.main else { return }
+        let image = pin.imageFrame
+        let visible = screen.visibleFrame
+        let size = panel.frame.size
+        let above = image.maxY + size.height <= visible.maxY
+        var x = image.minX
+        var y = above ? image.maxY : image.minY - size.height
+        if !above && y < visible.minY {
+            // A tall, narrow pin may only have space beside it.
+            x = image.maxX + size.width <= visible.maxX ? image.maxX : image.minX - size.width
+            y = image.maxY - size.height
+        }
+        panel.contentView?.subviews.first?.setFrameOrigin(CGPoint(x: 0, y: above ? 4 : 0))
+        panel.setFrameOrigin(CGPoint(x: max(visible.minX, min(x, visible.maxX - size.width)),
+                                     y: max(visible.minY, min(y, visible.maxY - size.height))))
+    }
+
+    private func hideToolbar() {
+        guard let panel = toolbar else { return }
+        toolbar = nil
+        panel.parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+        closeBadge.addSubview(close)
+        opacityBadge.addSubview(readout)
+        editBadge.addSubview(edit)
+        edit.setFrameOrigin(.zero)
+    }
+
+    func dismissControls() {
+        showControls(false)
+        hideToolbar()
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -206,18 +297,32 @@ private final class PinnedImageView: NSView {
         super.updateTrackingAreas()
     }
 
-    override func mouseEntered(with event: NSEvent) { showControls(true) }
+    override func mouseEntered(with event: NSEvent) {
+        if event.window === toolbar { showControls(true) }
+        else { mouseMoved(with: event) }
+    }
 
     override func mouseExited(with event: NSEvent) {
-        if drag == nil { showControls(false) }
+        guard drag == nil else { return }
+        guard toolbar != nil else { return showControls(false) }
+        pendingHide?.cancel()
+        let hide = DispatchWorkItem { [weak self] in
+            guard let self, let pin = self.window as? PinnedScreenshot else { return }
+            let point = NSEvent.mouseLocation
+            if pin.imageFrame.contains(point) || self.toolbar?.frame.contains(point) == true { return }
+            self.showControls(false)
+        }
+        pendingHide = hide
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: hide)
     }
 
     override func mouseMoved(with event: NSEvent) {
         showControls(true)
         let point = convert(event.locationInWindow, from: nil)
-        let overBadge = [closeBadge, opacityBadge, editBadge].contains { !$0.isHidden && $0.frame.contains(point) }
-        if overBadge {
-            NSCursor.arrow.set()
+        if toolbar == nil, let badge = [closeBadge, opacityBadge, editBadge].first(where: {
+            !$0.isHidden && $0.frame.contains(point)
+        }) {
+            (badge === opacityBadge ? NSCursor.arrow : .pointingHand).set()
             return
         }
         let edge = edges(at: point)
@@ -230,7 +335,7 @@ private final class PinnedImageView: NSView {
         let edge = edges(at: point)
         drag = Drag(initialFrame: window.imageFrame, start: window.convertPoint(toScreen: event.locationInWindow),
                     horizontal: edge.0, vertical: edge.1)
-        if edge.0 == 0 && edge.1 == 0 { NSCursor.closedHand.set() }
+        (edge == (0, 0) ? NSCursor.closedHand : cursor(horizontal: edge.0, vertical: edge.1)).set()
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -312,6 +417,8 @@ private final class PinnedImageView: NSView {
     }
 
     private func showControls(_ show: Bool) {
+        pendingHide?.cancel()
+        pendingHide = nil
         guard hovered != show else { return }
         hovered = show
         needsLayout = true
@@ -372,6 +479,14 @@ private final class PinnedImageView: NSView {
     @objc private func closePin() { onClose?() }
 }
 
+private final class PinToolbarSurface: ToolbarHoverView {
+    weak var pin: NSView?
+
+    override func scrollWheel(with event: NSEvent) {
+        pin?.scrollWheel(with: event)
+    }
+}
+
 private final class PinOpacityReadout: NSView {
     var stringValue = "" {
         didSet {
@@ -404,6 +519,6 @@ private final class PinOpacityReadout: NSView {
     }
 }
 
-private final class PinButton: NSButton {
+private final class PinButton: PointingButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 enum AppInfo {
     static let name = "YCapture"
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.9"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
     static var versionLabel: String {
         let label = L10n.text("app.version", displayVersion())
         guard let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
@@ -12,6 +12,11 @@ enum AppInfo {
     }
 
     static func displayVersion(_ version: String = AppInfo.version) -> String { "v\(version)" }
+
+    static var websiteURL: URL {
+        let language = L10n.locale.language.languageCode?.identifier == "zh" ? "zh" : "en"
+        return URL(string: "https://ycapture.alieliefun.com/\(language)/")!
+    }
 
     static let repositoryURL = URL(string: "https://github.com/Bitzo/YCapture")!
     static let releasesURL = URL(string: "https://github.com/Bitzo/YCapture/releases")!

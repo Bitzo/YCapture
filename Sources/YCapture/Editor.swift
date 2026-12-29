@@ -434,7 +434,7 @@ final class ScreenshotEditor: NSWindowController {
             image.accessibilityDescription = name
             return image
         }
-        let control = NSSegmentedControl(images: images, trackingMode: .selectOne, target: self, action: action)
+        let control = ToolbarSegments(images: images, trackingMode: .selectOne, target: self, action: action)
         control.segmentStyle = .rounded
         control.selectedSegment = selection ?? 0
         control.setAccessibilityLabel(label)
@@ -736,7 +736,7 @@ private struct ToolbarCard {
 }
 
 private final class FloatingToolbar {
-    let cards = NSView()
+    let cards = ToolbarHoverView(frame: .zero)
     private let primary: ToolbarCard
     private let options: ToolbarCard
     private let available: CGRect
@@ -775,7 +775,7 @@ private final class FloatingToolbar {
     }
 }
 
-final class ToolbarButton: NSButton {
+final class ToolbarButton: PointingButton {
     private var tracking: NSTrackingArea?
     private var isHovered = false
     var isHighlightedTool = false { didSet { refreshAppearance() } }
@@ -807,11 +807,15 @@ final class ToolbarButton: NSButton {
         if let tracking { removeTrackingArea(tracking) }
         let activation: NSTrackingArea.Options = window?.styleMask.contains(.nonactivatingPanel) == true
             ? .activeAlways : .activeInActiveApp
-        let updated = NSTrackingArea(rect: .zero, options: [activation, .mouseEnteredAndExited, .inVisibleRect],
+        let updated = NSTrackingArea(rect: .zero, options: [activation, .mouseEnteredAndExited, .inVisibleRect, .cursorUpdate],
                                      owner: self, userInfo: nil)
         addTrackingArea(updated)
         tracking = updated
         super.updateTrackingAreas()
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        (isEnabled ? NSCursor.pointingHand : .arrow).set()
     }
 
     override func mouseEntered(with event: NSEvent) { isHovered = true; refreshAppearance() }
@@ -834,7 +838,15 @@ final class ToolbarButton: NSButton {
     }
 }
 
-private final class ToolbarColorSwatch: NSView {
+private final class ToolbarSegments: NSSegmentedControl {
+    override func resetCursorRects() {
+        addCursorRect(visibleRect, cursor: isEnabled ? .pointingHand : .arrow)
+    }
+}
+
+private final class ToolbarColorSwatch: NSView, ToolbarClickTarget {
+    override func resetCursorRects() { addCursorRect(visibleRect, cursor: .pointingHand) }
+
     var color: NSColor = .systemRed { didSet { needsDisplay = true } }
     var onClick: ((ToolbarColorSwatch) -> Void)?
     private var tracking: NSTrackingArea?
@@ -1152,6 +1164,10 @@ private final class ToolbarSliderCell: NSSliderCell {
 }
 
 private final class StyleSlider: NSSlider {
+    override func resetCursorRects() {
+        addCursorRect(visibleRect, cursor: isEnabled ? .resizeLeftRight : .arrow)
+    }
+
     var onStartTracking: (() -> Void)?
     var onStopTracking: (() -> Void)?
 

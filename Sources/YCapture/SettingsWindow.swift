@@ -803,10 +803,13 @@ private struct SettingsView: View {
             Text(AppInfo.versionLabel)
                 .foregroundStyle(SettingsPalette.secondaryText)
                 .monospacedDigit()
+            Link(destination: AppInfo.websiteURL) {
+                Label(L10n.text("app.website"), systemImage: "globe")
+            }
+            .padding(.top, 8)
             Link(destination: AppInfo.repositoryURL) {
                 Label(L10n.text("app.support"), systemImage: "arrow.up.right.square")
             }
-            .padding(.top, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

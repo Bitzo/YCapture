@@ -279,7 +279,8 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
             return
         }
         let point = point(for: event)
-        let hover = tool != nil && event.modifierFlags.contains(.option) ? nil : annotation(at: point)
+        let forceDrawing = tool != nil && event.modifierFlags.contains(.option)
+        let hover = forceDrawing ? nil : annotation(at: point)
         if hoveredID != hover?.id {
             hoveredID = hover?.id
             needsDisplay = true
@@ -287,12 +288,11 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         let cursor: NSCursor
         if hover?.hitsCalloutMarker(at: point, tolerance: hitTolerance, scale: backingScale) == true {
             cursor = .openHand
-        } else if let index = selectedIndex, annotations[index].tool.usesText,
-           let handle = annotations[index].handles(scale: backingScale, padding: selectionPadding).last,
-           distance(handle, to: point) <= 8 / displayScale {
-            cursor = .resizeLeftRight
+        } else if !forceDrawing, let index = selectedIndex,
+                  let handle = handleIndex(on: annotations[index], near: point) {
+            cursor = editCursor(for: annotations[index], handle: handle, dragging: false)
         } else {
-            cursor = hover.map { $0.tool.usesText ? .iBeam : .openHand } ?? drawingCursor
+            cursor = hover == nil ? drawingCursor : .openHand
         }
         cursor.set()
     }
@@ -316,7 +316,8 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
         return annotations.last {
             $0.contains(point, tolerance: hitTolerance, scale: backingScale, includesInterior: false)
         } ?? annotations.last {
-            !(tool == $0.tool && $0.tool.supportsShapeMode)
+            // Outlines leave their interior available to every active drawing tool.
+            !(tool != nil && $0.tool.supportsShapeMode && (tool == $0.tool || $0.style.shapeMode == .outline))
                 && ($0.tool != .focus || $0.id == selectedID || tool == nil)
                 && $0.contains(point, tolerance: hitTolerance, scale: backingScale, includesInterior: true)
         }
@@ -365,17 +366,22 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
             }
             if let index = selectedIndex, let handle = handleIndex(on: annotations[index], near: point) {
                 drag = (annotations[index].id, point, handle)
+                editCursor(for: annotations[index], handle: handle, dragging: true).set()
                 return
             }
             if let hit {
                 select(hit.id)
                 drag = (hit.id, point, nil)
+                NSCursor.closedHand.set()
                 return
             }
         }
-        if selectedIndex != nil {
+        if let index = selectedIndex {
+            let selected = annotations[index]
+            let insideOutline = selected.tool.supportsShapeMode && selected.style.shapeMode == .outline
+                && selected.contains(point, tolerance: hitTolerance, scale: backingScale, includesInterior: true)
             select(nil)
-            if !forceDrawing, tool?.supportsShapeMode != true { return }
+            if !forceDrawing, !insideOutline, tool?.supportsShapeMode != true { return }
         }
         // A background click that ends editing must not start another label.
         if wasEditingText && !forceDrawing { return }
@@ -391,6 +397,27 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
             annotation.text = String(annotations.filter { $0.tool == .number }.count + 1)
             append(annotation)
         default: draft = annotation
+        }
+    }
+
+    private func editCursor(for annotation: Annotation, handle: Int?, dragging: Bool) -> NSCursor {
+        let move: NSCursor = dragging ? .closedHand : .openHand
+        guard let handle else { return move }
+        switch annotation.tool {
+        case .line, .arrow:
+            if handle == 2 { return .crosshair }
+            guard let first = annotation.points.first, let last = annotation.points.last else { return move }
+            return .resizeDirection(dx: last.x - first.x, dy: last.y - first.y)
+        case .text: return handle == 0 ? move : .resizeLeftRight
+        case .callout: return handle < 2 ? move : .resizeLeftRight
+        case .number: return .resizeDirection(dx: 1, dy: -1)
+        default:
+            switch handle {
+            case 1, 6: return .resizeUpDown
+            case 3, 4: return .resizeLeftRight
+            case 0, 7: return .resizeDirection(dx: 1, dy: 1)
+            default: return .resizeDirection(dx: 1, dy: -1)
+            }
         }
     }
 
@@ -410,6 +437,7 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
     override func mouseDragged(with event: NSEvent) {
         var location = point(for: event)
         if let drag, let index = selectedIndex {
+            editCursor(for: annotations[index], handle: drag.handle, dragging: true).set()
             var updated = annotations[index].edited(from: drag.start, to: location, handle: drag.handle, scale: backingScale)
             if updated.tool.usesText,
                drag.handle == updated.handles(scale: backingScale, padding: selectionPadding).count - 1 {
@@ -441,7 +469,6 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
 
     override func mouseUp(with event: NSEvent) {
         if let drag {
-            if drag.handle == 0 && selectedTool == .callout { NSCursor.openHand.set() }
             if let draft, let index = selectedIndex, annotations[index].id == drag.id {
                 let before = annotations
                 annotations[index] = draft
@@ -450,6 +477,7 @@ final class AnnotationCanvas: NSView, NSTextViewDelegate {
             }
             self.drag = nil
             draft = nil
+            mouseMoved(with: event)
             needsDisplay = true
             return
         }

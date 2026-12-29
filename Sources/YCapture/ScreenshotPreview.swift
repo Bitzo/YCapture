@@ -37,7 +37,7 @@ final class ScreenshotPreview: NSImageView, NSDraggingSource, NSSharingServicePi
         self.image = NSImage(cgImage: image, size: imageSize)
         layer?.borderWidth = 4
         layer?.borderColor = NSColor.white.cgColor
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.activeAlways, .mouseEnteredAndExited],
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.activeAlways, .mouseEnteredAndExited, .cursorUpdate],
                                       owner: self, userInfo: nil))
         panel.isReleasedWhenClosed = false
         panel.backgroundColor = .clear
@@ -76,6 +76,7 @@ final class ScreenshotPreview: NSImageView, NSDraggingSource, NSSharingServicePi
         }
     }
 
+    override func cursorUpdate(with event: NSEvent) { NSCursor.pointingHand.set() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseEntered(with event: NSEvent) { timer?.invalidate() }
     override func mouseExited(with event: NSEvent) { schedule() }
